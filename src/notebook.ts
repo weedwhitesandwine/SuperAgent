@@ -296,13 +296,14 @@ export async function writeNotebook(title: string, pages: Page[], size: Size, te
     // More pages, or a template: pages can only be added with the notebook
     // open in the Notes app, so open it, then build it there.
     progress?.('Opening the new notebook…');
+    await Agent.releaseFocus(); // so the tablet sees the notebook come to the front
     await PluginFileAPI.openFile(path, 0);
     const until = Date.now() + 15000;
     for (;;) {
       const cur: any = await PluginCommAPI.getCurrentFilePath().catch(() => null);
       if (cur?.result === path) break;
       if (Date.now() > until) throw new Error('The new notebook did not open.');
-      await new Promise(r => setTimeout(r, 400));
+      await Agent.sleep(400);
     }
     for (let i = 0; i < pages.length; i++) ok(await PluginFileAPI.insertNotePage({notePath: path, page: i, template}), `add page ${i + 1}`);
     ok(await PluginFileAPI.removeNotePage(path, pages.length), 'remove the starter page');
@@ -324,5 +325,6 @@ export async function makeNotebook(title: string, md: string, progress?: (m: str
 }
 
 export async function openFile(path: string): Promise<void> {
+  await Agent.releaseFocus().catch(() => undefined);
   await PluginFileAPI.openFile(path, 0).catch(() => undefined);
 }

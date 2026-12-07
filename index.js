@@ -59,7 +59,7 @@ async function pressed(id) {
     // tablet reports the file in front now, not the one before.
     if (await Agent.sheetShown()) {
       await Agent.releaseFocus();
-      await new Promise(r => setTimeout(r, 300));
+      await Agent.sleep(300);
     }
     const res = await PluginCommAPI.getCurrentFilePath();
     const path = (res && res.result) || '';

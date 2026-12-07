@@ -94,6 +94,16 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
         });
     }
 
+    /**
+     * Wait without a JavaScript timer: those stand still while the tablet has
+     * another app in front (opening a notebook, for one), so a wait that has to
+     * last through an app switch is timed here instead.
+     */
+    @ReactMethod
+    public void sleep(double ms, Promise p) {
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> p.resolve(true), (long) Math.max(0, ms));
+    }
+
     /** Give the input focus back to the page, so the tablet sees which file is open. */
     @ReactMethod
     public void releaseFocus(Promise p) {

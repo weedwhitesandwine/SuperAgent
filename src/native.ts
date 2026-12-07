@@ -9,6 +9,7 @@ interface AgentNative {
   hideSheet(): Promise<boolean>;
   sheetShown(): Promise<boolean>;
   releaseFocus(): Promise<boolean>;
+  sleep(ms: number): Promise<boolean>;
   holdAwake(on: boolean): Promise<boolean>;
   saveKey(service: string, key: string): Promise<string | null>;
   importKeyFile(service: string, path: string): Promise<string | null>;
