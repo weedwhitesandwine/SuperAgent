@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 
@@ -72,7 +73,22 @@ final class SheetWindow {
             Log.i(TAG, "sheet: React instance resumed");
         }
 
-        FrameLayout f = new FrameLayout(rc.getApplicationContext());
+        // The sheet takes the input focus only while it is being used, and gives
+        // it back to the page at the first touch elsewhere. Kept focused, it
+        // would hide which app is in front from the tablet, which then goes on
+        // reporting the file that was open before (seen when switching from a
+        // note to a PDF with the sheet open).
+        FrameLayout f = new FrameLayout(rc.getApplicationContext()) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
+                    setFocused(false);
+                    return false;
+                }
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) setFocused(true);
+                return super.dispatchTouchEvent(e);
+            }
+        };
         f.setBackgroundColor(Color.WHITE);
         ReactRootView rv = new ReactRootView(rc);
         rv.startReactApplication(rim, component, null);
@@ -84,7 +100,10 @@ final class SheetWindow {
         // Touches outside the sheet go to the page underneath; the sheet itself can
         // take focus so its text field gets the keyboard.
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h, type,
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.OPAQUE);
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                PixelFormat.OPAQUE);
         p.gravity = Gravity.TOP | Gravity.START;
         p.x = x;
         p.y = y;
@@ -101,6 +120,22 @@ final class SheetWindow {
         params = p;
         Log.i(TAG, "sheet: shown " + w + "x" + h + " at " + x + "," + y);
         return null;
+    }
+
+    /** Let the sheet hold the input focus (for typing) or give it back to the page. UI thread. */
+    static void setFocused(boolean on) {
+        FrameLayout f = frame;
+        WindowManager.LayoutParams p = params;
+        if (f == null || p == null) return;
+        boolean now = (p.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0;
+        if (now == on) return;
+        if (on) p.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        else p.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        try {
+            ((WindowManager) f.getContext().getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(f, p);
+        } catch (Throwable t) {
+            Log.w(TAG, "sheet: focus change", t);
+        }
     }
 
     /** Take the sheet down. Must run on the UI thread. */

@@ -55,6 +55,12 @@ async function pressed(id) {
       ToastAndroid.show('SuperAgent needs file and internet access to work.', ToastAndroid.LONG);
       return;
     }
+    // If the panel is open it may hold the input focus; hand it back so the
+    // tablet reports the file in front now, not the one before.
+    if (await Agent.sheetShown()) {
+      await Agent.releaseFocus();
+      await new Promise(r => setTimeout(r, 300));
+    }
     const res = await PluginCommAPI.getCurrentFilePath();
     const path = (res && res.result) || '';
     const here = await whereAmI(path.toLowerCase().endsWith('.note') ? 'NOTE' : 'DOC');

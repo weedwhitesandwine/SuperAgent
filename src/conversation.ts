@@ -101,16 +101,17 @@ function lastShown(waiting: Attachment[], chat: Chat | null): Attachment | null 
 }
 
 /**
- * The panel stays open while pages are turned. If what the AI last saw was a
- * whole page and another page is on screen now, show it the page on screen
- * instead (a lasso or a selection stays what it is).
+ * The panel stays open while pages are turned and files are switched. Unless a
+ * lasso or a selection is what's being asked about, every question goes with
+ * the page on screen: added if nothing has been shown yet (a new chat), and
+ * swapped in if a different page was shown last.
  */
 async function followPage(waiting: Attachment[], chat: Chat | null): Promise<Attachment[]> {
   const shown = lastShown(waiting, chat);
-  if (!shown || shown.kind !== 'page') return waiting;
+  if (shown && shown.kind !== 'page') return waiting;
   try {
     const here = await whereNow();
-    if (shown.file === here.file && shown.page === here.page) return waiting;
+    if (shown && shown.file === here.file && shown.page === here.page) return waiting;
     const fresh = await pageAttachment(here);
     update({origin: here});
     return [...waiting.filter(w => w.kind !== 'page'), fresh];

@@ -94,6 +94,15 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
         });
     }
 
+    /** Give the input focus back to the page, so the tablet sees which file is open. */
+    @ReactMethod
+    public void releaseFocus(Promise p) {
+        UiThreadUtil.runOnUiThread(() -> {
+            SheetWindow.setFocused(false);
+            p.resolve(true);
+        });
+    }
+
     @ReactMethod
     public void sheetShown(Promise p) {
         p.resolve(SheetWindow.isShown());
