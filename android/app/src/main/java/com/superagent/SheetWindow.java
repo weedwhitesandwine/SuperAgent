@@ -1,0 +1,171 @@
+package com.superagent;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+
+import com.facebook.react.ReactInstanceManager;
+import com.facebook.react.ReactNativeHost;
+import com.facebook.react.ReactRootView;
+import com.facebook.react.bridge.ReactApplicationContext;
+import com.facebook.react.common.LifecycleState;
+import com.ratta.supernote.pluginlib.core.PluginAppAPI;
+import com.ratta.supernote.pluginlib.modules.PluginModule;
+
+import java.lang.reflect.Method;
+
+/**
+ * The sheet: a window of its own that sits on top of the Notes or Documents app,
+ * so the page stays live (readable, writable, turnable) beside it.
+ *
+ * The plugin's buttons run without the plugin's own full-screen view, so there is
+ * no activity to hang a window on: the sheet is an application overlay window
+ * whose content is a React root rendered by this plugin's own React instance, so
+ * the JavaScript that answered the button and the JavaScript drawing the sheet
+ * share one runtime (and its module state).
+ *
+ * A window outside the host's activity lifecycle never makes the host pause the
+ * React instance, and an unpaused instance keeps a frame callback running on
+ * every display frame. So the sheet resumes the instance when it opens and
+ * pauses it a little after it closes.
+ */
+final class SheetWindow {
+    private static final String TAG = "SuperAgent";
+    private static final long NAP_DELAY_MS = 8_000L;
+
+    private static final Handler ui = new Handler(Looper.getMainLooper());
+    private static FrameLayout frame;
+    private static ReactRootView root;
+    private static WindowManager.LayoutParams params;
+    private static ReactInstanceManager engine;
+    private static final Runnable nap = SheetWindow::napIfHidden;
+    /** Jobs (an answer, a notebook being made) that must finish even with the sheet closed. */
+    private static int holds = 0;
+
+    private SheetWindow() {}
+
+    static boolean isShown() {
+        return frame != null;
+    }
+
+    /** Show the sheet (or move it if it is already up). Must run on the UI thread. */
+    static String show(ReactApplicationContext rc, String component, int x, int y, int w, int h) {
+        ui.removeCallbacks(nap);
+        WindowManager wm = (WindowManager) rc.getApplicationContext().getSystemService(Context.WINDOW_SERVICE);
+        if (frame != null) {
+            params.x = x; params.y = y; params.width = w; params.height = h;
+            wm.updateViewLayout(frame, params);
+            return null;
+        }
+        ReactInstanceManager rim = findEngine(rc);
+        if (rim == null) return "This plugin's React instance could not be reached.";
+        engine = rim;
+        if (rim.getLifecycleState() != LifecycleState.RESUMED) {
+            rim.onHostResume(rc.getCurrentActivity());
+            Log.i(TAG, "sheet: React instance resumed");
+        }
+
+        FrameLayout f = new FrameLayout(rc.getApplicationContext());
+        f.setBackgroundColor(Color.WHITE);
+        ReactRootView rv = new ReactRootView(rc);
+        rv.startReactApplication(rim, component, null);
+        f.addView(rv, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        int type = Build.VERSION.SDK_INT >= 26
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
+        // Touches outside the sheet go to the page underneath; the sheet itself can
+        // take focus so its text field gets the keyboard.
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h, type,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.OPAQUE);
+        p.gravity = Gravity.TOP | Gravity.START;
+        p.x = x;
+        p.y = y;
+        p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        try {
+            wm.addView(f, p);
+        } catch (Throwable t) {
+            rv.unmountReactApplication();
+            Log.e(TAG, "sheet: addView refused", t);
+            return "The tablet refused to show the panel: " + t.getMessage();
+        }
+        frame = f;
+        root = rv;
+        params = p;
+        Log.i(TAG, "sheet: shown " + w + "x" + h + " at " + x + "," + y);
+        return null;
+    }
+
+    /** Take the sheet down. Must run on the UI thread. */
+    static void hide(Context ctx) {
+        if (frame == null) return;
+        WindowManager wm = (WindowManager) ctx.getApplicationContext().getSystemService(Context.WINDOW_SERVICE);
+        try {
+            if (root != null) root.unmountReactApplication();
+        } catch (Throwable t) {
+            Log.w(TAG, "sheet: unmount", t);
+        }
+        try {
+            wm.removeView(frame);
+        } catch (Throwable t) {
+            Log.w(TAG, "sheet: removeView", t);
+        }
+        frame = null;
+        root = null;
+        params = null;
+        ui.removeCallbacks(nap);
+        ui.postDelayed(nap, NAP_DELAY_MS);
+        Log.i(TAG, "sheet: hidden");
+    }
+
+    /**
+     * Keep the React instance awake while a job runs; release when it ends.
+     * Must run on the UI thread. The last release starts the nap countdown again.
+     */
+    static void hold(boolean on) {
+        holds = Math.max(0, holds + (on ? 1 : -1));
+        if (!on && holds == 0 && frame == null) {
+            ui.removeCallbacks(nap);
+            ui.postDelayed(nap, NAP_DELAY_MS);
+        }
+    }
+
+    private static void napIfHidden() {
+        ReactInstanceManager rim = engine;
+        if (frame != null || rim == null || holds > 0) return;
+        if (rim.getLifecycleState() == LifecycleState.RESUMED) {
+            rim.onHostPause();
+            Log.i(TAG, "sheet: React instance paused");
+        }
+    }
+
+    /**
+     * The plugin's React instance. The SDK's plugin module hands out the host's
+     * plugin object; the host's implementation of it carries the React Native host.
+     */
+    private static ReactInstanceManager findEngine(ReactApplicationContext rc) {
+        try {
+            Object mod = rc.getNativeModule("NativePluginManager");
+            if (!(mod instanceof PluginModule)) {
+                Log.e(TAG, "sheet: plugin module missing (" + mod + ")");
+                return null;
+            }
+            PluginAppAPI app = ((PluginModule) mod).getPluginApp();
+            if (app == null) return null;
+            Method m = app.getClass().getMethod("getReactNativeHost");
+            Object host = m.invoke(app);
+            if (host instanceof ReactNativeHost) return ((ReactNativeHost) host).getReactInstanceManager();
+            Log.e(TAG, "sheet: unexpected React host " + host);
+        } catch (Throwable t) {
+            Log.e(TAG, "sheet: React instance lookup failed", t);
+        }
+        return null;
+    }
+}

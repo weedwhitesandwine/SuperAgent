@@ -1,0 +1,320 @@
+// Turning a chat into a request for the chosen AI service, and streaming the answer back.
+//
+// Chats are kept in one shape (Claude's: text, thinking and tool_use blocks, and
+// tool_result blocks). For Claude they are sent as they are; for every other
+// service they are converted to the chat-completions format on the way out, and
+// the Java side converts the answer back.
+import {EmitterSubscription} from 'react-native';
+import {onDone, onFail, onText, Agent} from './native';
+import {Choice, service, ServiceId} from './services';
+import {Attachment, Chat, Settings, stamp, Turn} from './store';
+
+export type Starter = {label: string; ask: string};
+
+/** The ready-made questions an empty chat offers, until the person edits them. */
+export const STANDARD_STARTERS: Starter[] = [
+  {label: 'Summarise', ask: 'Summarise this in a few lines.'},
+  {label: 'Explain', ask: 'Explain this simply, for someone new to the subject.'},
+  {label: 'Type it up', ask: 'Transcribe my handwriting into clean text. Keep my headings, lists and order; mark anything you cannot read as [?].'},
+  {label: 'Action items', ask: 'List the things to do in this as a short checklist.'},
+  {label: 'Check it', ask: 'Check this for mistakes: facts, spelling, sums and reasoning. Say briefly what is wrong and how to fix it.'},
+  {label: 'Make notes', ask: 'Make me a typed notebook of notes on this.'},
+];
+
+/** What the AI can make on the tablet. The work itself is done by the "making" model. */
+export const TOOLS = [
+  {
+    name: 'make_notebook',
+    description:
+      'Make a new typed notebook on the Supernote, saved in its INBOX folder. Use it when the person asks for notes, a summary, a plan, a checklist, a study sheet or anything else they want to keep as a notebook. A writer composes the pages from your brief and this conversation (including any pages shown), so put everything that matters into the brief.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: {type: 'string', description: 'A short title for the notebook.'},
+        brief: {type: 'string', description: 'What the notebook should contain: purpose, sections, depth, length, and anything from the conversation to include.'},
+      },
+      required: ['title', 'brief'],
+      additionalProperties: false,
+    },
+    eager_input_streaming: true,
+  },
+  {
+    name: 'make_template',
+    description:
+      "Design a page template (a background to write on: lined or dotted paper, a planner page, a form, a tracker, a layout) and save it among the Supernote's own templates. Use it when the person asks for a template, a planner or a page layout.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: {type: 'string', description: 'A short name for the template.'},
+        brief: {type: 'string', description: 'What the page is for and what should be on it: sections, labels, lines or grid, spacing, any wording.'},
+      },
+      required: ['title', 'brief'],
+      additionalProperties: false,
+    },
+    eager_input_streaming: true,
+  },
+];
+
+function systemText(s: Settings, c: Choice): string {
+  const who = c.service === 'anthropic' ? 'Claude' : 'an AI assistant';
+  const parts = [
+    `You are ${who}, open in a panel beside the page on a Supernote, an e-ink tablet people write on with a pen and read PDFs and books on.`,
+    'Pictures you are shown are the page on screen (often handwriting, sometimes a document page) or a question the person wrote by hand. Read handwriting carefully; if a word is unclear, give your best reading and say it is uncertain rather than guessing silently.',
+    'Your answer is read on a black-and-white e-ink screen about half the tablet wide. Keep answers as short as the question allows. Use plain Markdown: short paragraphs, headings, lists and bold. Avoid tables wider than three columns, emoji and images.',
+    'You can make typed notebooks and page templates on the tablet with your tools, when the person wants one. After making something, say in a sentence what you made.',
+  ];
+  if (s.aboutMe.trim()) parts.push(`About the person you are helping, in their words:\n${s.aboutMe.trim()}`);
+  return parts.join('\n\n');
+}
+
+function picture(path: string) {
+  return {type: 'image', source: {type: 'base64', media_type: 'image/png', data: 'file:' + path}};
+}
+
+function userContent(t: Extract<Turn, {role: 'user'}>): any[] {
+  const out: any[] = [];
+  const notes: string[] = [];
+  let writing: Attachment | undefined;
+  for (const a of t.attached) {
+    if (a.kind === 'writing') {
+      writing = a;
+      continue;
+    }
+    if (a.picture) out.push(picture(a.picture));
+    if (a.text) {
+      const tag = a.kind === 'selection' ? 'selected_text' : a.kind === 'lasso' ? 'lassoed_text' : 'page_text';
+      notes.push(`<${tag}>\n${a.text}\n</${tag}>`);
+    }
+  }
+  if (notes.length) out.push({type: 'text', text: notes.join('\n\n')});
+  if (writing?.picture) {
+    out.push({type: 'text', text: 'My question, written by hand:'});
+    out.push(picture(writing.picture));
+  }
+  const ask = t.text.trim();
+  if (ask) out.push({type: 'text', text: ask});
+  else if (!writing) out.push({type: 'text', text: 'What do you make of this?'});
+  return out;
+}
+
+export type Msg = {role: 'user' | 'assistant'; content: any[]};
+
+function push(messages: Msg[], role: Msg['role'], content: any[]) {
+  if (!content.length) return;
+  const last = messages[messages.length - 1];
+  // A question whose answer failed has no reply; the next one joins it, so roles alternate.
+  if (last && last.role === role) last.content = last.content.concat(content);
+  else messages.push({role, content});
+}
+
+/** The chat exactly as the chat model saw it: thinking, tool calls and results included. */
+function chatMessages(chat: Chat): Msg[] {
+  const messages: Msg[] = [];
+  for (const t of chat.turns) {
+    if (t.role === 'user') push(messages, 'user', userContent(t));
+    else if (t.role === 'assistant') push(messages, 'assistant', t.blocks);
+    else push(messages, 'user', t.results);
+  }
+  return messages;
+}
+
+/** The chat as plain questions and answers, for the model that makes things. */
+export function plainMessages(chat: Chat): Msg[] {
+  const messages: Msg[] = [];
+  for (const t of chat.turns) {
+    if (t.role === 'user') push(messages, 'user', userContent(t));
+    else if (t.role === 'assistant' && t.text.trim()) push(messages, 'assistant', [{type: 'text', text: t.text}]);
+  }
+  return messages;
+}
+
+/** A request ready to send: which service, its address (custom only) and the body. */
+export type Request = {service: ServiceId; base: string; body: object};
+
+// ---- Claude ---------------------------------------------------------------------
+
+function claudeBase(model: string, thorough: boolean): any {
+  const req: any = {
+    model,
+    max_tokens: 16000,
+    stream: true,
+    output_config: {effort: thorough ? 'high' : 'low'},
+    cache_control: {type: 'ephemeral'}, // follow-ups reuse the pages already sent
+  };
+  // If a safety check declines on Sonnet or Opus, let the API retry on a model
+  // it picks instead of leaving the answer empty. Haiku has no such fallback.
+  if (!/haiku/i.test(model)) req.fallbacks = 'default';
+  return req;
+}
+
+// ---- the chat-completions format ----------------------------------------------
+
+type ChatMsg = {role: 'system' | 'user' | 'assistant' | 'tool'; content: any; tool_calls?: any[]; tool_call_id?: string; name?: string};
+
+const OPENAI_TOOLS = TOOLS.map(t => ({type: 'function', function: {name: t.name, description: t.description, parameters: t.input_schema}}));
+
+/** Some services accept only short letters-and-digits ids for tool calls; make a steady one from any id. */
+function shortId(id: string): string {
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < id.length; i++) {
+    h1 = Math.imul(h1 ^ id.charCodeAt(i), 16777619) >>> 0;
+    h2 = Math.imul(h2 + id.charCodeAt(i), 2246822519) >>> 0;
+  }
+  let out = '';
+  for (let i = 0; i < 9; i++) {
+    const h = i < 5 ? h1 : h2;
+    out += abc[(h >>> ((i % 5) * 6)) % abc.length];
+  }
+  return out;
+}
+
+/** Claude-shaped parts (text, pictures) as chat-completions parts. */
+function asParts(content: any[]): any[] {
+  return content.map(p =>
+    p.type === 'image' ? {type: 'image_url', image_url: {url: p.source.data}} : {type: 'text', text: p.text ?? ''},
+  );
+}
+
+function add(out: ChatMsg[], m: ChatMsg) {
+  const last = out[out.length - 1];
+  // A failed answer leaves a gap; keep the order every service accepts.
+  if (last?.role === 'tool' && m.role === 'user') out.push({role: 'assistant', content: 'I could not finish that answer.'});
+  const prev = out[out.length - 1];
+  if (prev && prev.role === m.role && m.role === 'user') {
+    prev.content = prev.content.concat(m.content);
+    return;
+  }
+  if (prev && prev.role === m.role && m.role === 'assistant' && !prev.tool_calls) {
+    prev.content = [prev.content, m.content].filter(Boolean).join('\n\n');
+    if (m.tool_calls) prev.tool_calls = m.tool_calls;
+    return;
+  }
+  out.push(m);
+}
+
+function completionMessages(system: string, turns: Turn[], withTools: boolean): ChatMsg[] {
+  const out: ChatMsg[] = [{role: 'system', content: system}];
+  const names: Record<string, string> = {};
+  for (const t of turns) {
+    if (t.role === 'user') add(out, {role: 'user', content: asParts(userContent(t))});
+    else if (t.role === 'assistant') {
+      const text = t.blocks.length ? t.blocks.filter(b => b.type === 'text').map(b => b.text).join('') : t.text;
+      const calls = withTools
+        ? t.blocks
+            .filter(b => b.type === 'tool_use')
+            .map(b => {
+              names[b.id] = b.name;
+              return {id: shortId(b.id), type: 'function', function: {name: b.name, arguments: JSON.stringify(b.input ?? {})}};
+            })
+        : [];
+      if (!text.trim() && !calls.length) continue;
+      add(out, calls.length ? {role: 'assistant', content: text, tool_calls: calls} : {role: 'assistant', content: text});
+    } else if (withTools) {
+      for (const r of t.results) {
+        const content = typeof r.content === 'string' ? r.content : JSON.stringify(r.content);
+        out.push({role: 'tool', tool_call_id: shortId(r.tool_use_id), name: names[r.tool_use_id] ?? '', content});
+      }
+    }
+  }
+  return out;
+}
+
+// ---- requests ---------------------------------------------------------------------
+
+export function chatRequest(chat: Chat, s: Settings): Request {
+  const c = s.model;
+  const system = systemText(s, c);
+  if (c.service === 'anthropic') {
+    return {service: c.service, base: '', body: {...claudeBase(c.model, s.thorough), system, tools: TOOLS, messages: chatMessages(chat)}};
+  }
+  return {
+    service: c.service,
+    base: s.customBase,
+    body: {model: c.model, stream: true, messages: completionMessages(system, chat.turns, true), tools: OPENAI_TOOLS},
+  };
+}
+
+/** For the model that makes things: the chat as plain questions and answers, plus the job. */
+export function makerRequest(s: Settings, system: string, chat: Chat, job: string, format?: {schema: object}): Request {
+  const c = s.maker;
+  if (c.service === 'anthropic') {
+    const messages = plainMessages(chat);
+    push(messages, 'user', [{type: 'text', text: job}]);
+    // Whole notebooks are long, and thinking comes out of the same allowance.
+    const body: any = {...claudeBase(c.model, true), max_tokens: 32000, system, messages};
+    if (format) body.output_config = {...body.output_config, format: {type: 'json_schema', schema: format.schema}};
+    return {service: c.service, base: '', body};
+  }
+  const messages = completionMessages(system, chat.turns, false);
+  add(messages, {role: 'user', content: [{type: 'text', text: job}]});
+  const body: any = {model: c.model, stream: true, messages};
+  if (format) body.response_format = {type: 'json_schema', json_schema: {name: 'page_template', schema: format.schema, strict: true}};
+  return {service: c.service, base: s.customBase, body};
+}
+
+export type StreamResult =
+  | {ok: true; blocks: any[]; text: string; stop: string | null}
+  | {ok: false; message: string; stopped: boolean; status: number};
+
+export type Running = {id: string; done: Promise<StreamResult>; stop(): void};
+
+/** Send one request; `onChunk` gets the answer text so far as it arrives. */
+export function stream(req: Request, onChunk?: (sofar: string) => void): Running {
+  const who = service(req.service).short;
+  const id = stamp();
+  let text = '';
+  const subs: EmitterSubscription[] = [];
+  const done = new Promise<StreamResult>(resolve => {
+    const finish = (r: StreamResult) => {
+      subs.forEach(x => x.remove());
+      resolve(r);
+    };
+    subs.push(
+      onText(e => {
+        if (e.id !== id) return;
+        text += e.chunk;
+        onChunk?.(text);
+      }),
+      onDone(e => {
+        if (e.id !== id) return;
+        let blocks: any[] = [];
+        try {
+          blocks = JSON.parse(e.content);
+        } catch {
+          blocks = [{type: 'text', text}];
+        }
+        const visible = blocks.filter(b => b.type === 'text').map(b => b.text).join('');
+        finish({ok: true, blocks, text: visible || text, stop: e.stop});
+      }),
+      onFail(e => {
+        if (e.id !== id) return;
+        finish({ok: false, message: friendly(e.status, e.message, who), stopped: e.status === -1, status: e.status});
+      }),
+    );
+    Agent.ask(id, req.service, req.base, JSON.stringify(req.body)).catch((err: any) =>
+      finish({ok: false, message: err?.message ?? String(err), stopped: false, status: 0}),
+    );
+  });
+  return {id, done, stop: () => Agent.stop(id)};
+}
+
+function friendly(status: number, message: string, who: string): string {
+  if (status === -1) return 'Stopped.';
+  if (status === 401 || status === 403) return `${who} did not accept the API key. Check it in Settings.`;
+  if (status === 402) return `The ${who} account is out of credit.`;
+  if (status === 429) return 'Too many requests just now, or the account is out of credit. Try again in a moment.';
+  if (status === 529 || status === 503) return `${who} is busy right now. Try again in a moment.`;
+  if (status === 404) return `${who} doesn't know that model (${message}). Choose another in Settings.`;
+  if (status === 0 && /UnknownHost|ConnectException|SocketTimeout/i.test(message)) return `No connection to ${who}. Is Wi-Fi on?`;
+  return message || 'Something went wrong.';
+}
+
+/** A short title for the chat list. */
+export function titleFor(question: string, attached: Attachment[], starters: Starter[]): string {
+  const starter = starters.find(x => x.ask === question);
+  const q = starter ? starter.label : question.replace(/\s+/g, ' ').trim();
+  const t = q || (attached.some(a => a.kind === 'writing') ? 'Handwritten question' : attached[0]?.label ?? 'Chat');
+  return t.length > 60 ? t.slice(0, 58).trimEnd() + '…' : t;
+}

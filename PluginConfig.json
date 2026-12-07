@@ -1,0 +1,17 @@
+{
+  "name": "SuperAgent",
+  "pluginKey": "SuperAgent",
+  "pluginID": "4kwp7uyp0dtufcis",
+  "jsMainPath": "index",
+  "iconPath": "assets/icon.png",
+  "desc": "An AI beside your page: Claude, Mistral, OpenAI, Gemini, OpenRouter or another service. Ask about the page you are on, handwriting you lasso or text you select in a PDF or book; the answer appears in a panel next to the page while you keep reading and writing. It can also make typed notebooks and page templates. Bring your own API key: requests go straight from your Supernote to the service you chose, nowhere else.",
+  "author": "weedwhitesandwine",
+  "versionName": "0.1.0",
+  "versionCode": "1",
+  "uses-permissions": [
+    "plugin.permission.FILE:READ",
+    "plugin.permission.FILE:WRITE",
+    "plugin.permission.FILE:DELETE",
+    "plugin.permission.INTERNET"
+  ]
+}

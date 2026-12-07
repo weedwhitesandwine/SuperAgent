@@ -1,0 +1,168 @@
+// Settings and chats, kept as JSON in the plugin's own folder on the tablet.
+import {PluginManager} from 'sn-plugin-lib';
+import {Agent} from './native';
+import {Choice, DEFAULT_CHAT, DEFAULT_MAKER, ServiceId} from './services';
+
+// ---- where things live ------------------------------------------------------
+
+let home = '';
+
+/** The plugin's private folder, with a trailing slash. */
+export async function homeDir(): Promise<string> {
+  if (home) return home;
+  const d = (await PluginManager.getPluginDirPath()) || '';
+  if (!d) throw new Error("The plugin's folder could not be found.");
+  home = d.endsWith('/') ? d : d + '/';
+  return home;
+}
+
+export async function picturesDir(): Promise<string> {
+  const d = (await homeDir()) + 'pictures/';
+  await Agent.makeDir(d);
+  return d;
+}
+
+/** Where a key file can be dropped for people who can't paste on the tablet. */
+export const KEY_FILE = '/storage/emulated/0/MyStyle/Plugins/SuperAgent/key.txt';
+
+export function stamp(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+// ---- settings ---------------------------------------------------------------
+
+export type Settings = {
+  model: Choice; // answers in the chat
+  maker: Choice; // makes notebooks and templates
+  customBase: string; // web address of "another service"
+  models: Partial<Record<ServiceId, string[]>>; // each service's usable models, as last read
+  starters: Array<{label: string; ask: string}> | null; // null = the standard ones
+  thorough: boolean; // false = quick answers
+  side: 'left' | 'right';
+  share: number; // part of the screen width the panel takes
+  large: boolean; // bigger text
+  aboutMe: string;
+};
+
+const DEFAULTS: Settings = {model: DEFAULT_CHAT, maker: DEFAULT_MAKER, customBase: '', models: {}, starters: null, thorough: false, side: 'right', share: 0.5, large: false, aboutMe: ''};
+
+let settings: Settings | null = null;
+
+export async function loadSettings(): Promise<Settings> {
+  if (settings) return settings;
+  let saved: Partial<Settings> = {};
+  try {
+    const raw = await Agent.readText((await homeDir()) + 'settings.json');
+    if (raw) saved = JSON.parse(raw);
+  } catch {
+    // unreadable settings: start from the defaults
+  }
+  settings = {...DEFAULTS, ...saved};
+  return settings;
+}
+
+export async function saveSettings(change: Partial<Settings>): Promise<Settings> {
+  const next = {...(await loadSettings()), ...change};
+  settings = next;
+  await Agent.writeText((await homeDir()) + 'settings.json', JSON.stringify(next, null, 1));
+  return next;
+}
+
+// ---- chats --------------------------------------------------------------------
+
+/** Something shown to the AI with a question: the page, a lassoed bit, selected text. */
+export type Attachment = {
+  kind: 'page' | 'lasso' | 'selection' | 'writing';
+  label: string; // shown on its chip, e.g. "Page 4"
+  picture?: string; // a PNG in the pictures folder
+  text?: string; // typed or recognised text that goes with it
+  rect?: {left: number; top: number; right: number; bottom: number}; // lasso, page pixels
+  file?: string; // page: which file and page (0-based) it shows
+  page?: number;
+};
+
+export type Turn =
+  | {role: 'user'; text: string; attached: Attachment[]; at: number}
+  | {role: 'assistant'; blocks: any[]; text: string; model: string; at: number; note?: string}
+  | {role: 'tool'; results: any[]; made: Made[]; at: number};
+
+/** Something the AI made on the tablet, shown in the chat with a way to open it. */
+export type Made = {kind: 'notebook' | 'template'; title: string; path: string; failed?: string};
+
+export type Chat = {
+  id: string;
+  title: string;
+  app: 'NOTE' | 'DOC';
+  file: string;
+  page: number;
+  created: number;
+  updated: number;
+  turns: Turn[];
+};
+
+const KEEP_CHATS = 30;
+
+async function chatsDir(): Promise<string> {
+  const d = (await homeDir()) + 'chats/';
+  await Agent.makeDir(d);
+  return d;
+}
+
+export async function saveChat(c: Chat): Promise<void> {
+  c.updated = Date.now();
+  await Agent.writeText((await chatsDir()) + c.id + '.json', JSON.stringify(c));
+}
+
+export async function loadChat(id: string): Promise<Chat | null> {
+  try {
+    const raw = await Agent.readText((await chatsDir()) + id + '.json');
+    return raw ? (JSON.parse(raw) as Chat) : null;
+  } catch {
+    return null;
+  }
+}
+
+export type ChatSummary = {id: string; title: string; file: string; updated: number};
+
+/** Newest first. Old chats beyond the limit are removed, with their pictures. */
+export async function listChats(): Promise<ChatSummary[]> {
+  const dir = await chatsDir();
+  const names = (await Agent.list(dir)).filter(n => n.endsWith('.json'));
+  const all: Chat[] = [];
+  for (const n of names) {
+    const c = await loadChat(n.slice(0, -5));
+    if (c) all.push(c);
+  }
+  all.sort((a, b) => b.updated - a.updated);
+  for (const old of all.slice(KEEP_CHATS)) await deleteChat(old);
+  await prunePictures(all.slice(0, KEEP_CHATS));
+  return all.slice(0, KEEP_CHATS).map(c => ({id: c.id, title: c.title, file: c.file, updated: c.updated}));
+}
+
+/**
+ * Pictures taken for a question that was never asked (the panel was closed
+ * instead) belong to no chat: remove them once they are a day old.
+ */
+async function prunePictures(kept: Chat[]): Promise<void> {
+  const used = new Set<string>();
+  for (const c of kept) for (const t of c.turns) if (t.role === 'user') for (const a of t.attached) if (a.picture) used.add(a.picture);
+  const dir = await picturesDir();
+  const dayAgo = Date.now() - 24 * 3600 * 1000;
+  for (const n of await Agent.list(dir)) {
+    if (used.has(dir + n)) continue;
+    const m = /-([0-9a-z]+)[0-9a-z]{4}\.png$/.exec(n);
+    const t = m ? parseInt(m[1], 36) : NaN;
+    if (t < dayAgo) await Agent.remove(dir + n);
+  }
+}
+
+export async function deleteChat(c: Chat): Promise<void> {
+  for (const t of c.turns) if (t.role === 'user') for (const a of t.attached) if (a.picture) await Agent.remove(a.picture);
+  await Agent.remove((await chatsDir()) + c.id + '.json');
+}
+
+export async function deleteAllChats(): Promise<void> {
+  const h = await homeDir();
+  await Agent.remove(h + 'chats');
+  await Agent.remove(h + 'pictures');
+}

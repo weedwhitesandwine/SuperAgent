@@ -1,0 +1,166 @@
+// One question and its answer (with anything the AI makes along the way), run
+// outside React so it still finishes and is saved if the panel is closed.
+import {chatRequest, STANDARD_STARTERS, stream, titleFor} from './ai';
+import {speaker} from './services';
+import {pageAttachment, whereNow} from './context';
+import {runTool} from './maker';
+import {awake} from './native';
+import {makeNotebook} from './notebook';
+import {current, update} from './session';
+import {Attachment, Chat, loadSettings, Made, saveChat, stamp} from './store';
+
+const MAX_ROUNDS = 4; // answer → make → answer → make … at most this many requests per question
+
+async function startChat(question: string, attached: Attachment[]): Promise<Chat> {
+  const s = await loadSettings();
+  const o = current().origin ?? {app: 'NOTE' as const, file: '', page: 0};
+  return {
+    id: stamp(),
+    title: titleFor(question, attached, s.starters ?? STANDARD_STARTERS),
+    app: o.app,
+    file: o.file,
+    page: o.page,
+    created: Date.now(),
+    updated: Date.now(),
+    turns: [],
+  };
+}
+
+/** Blocks go back to the API exactly as they came, minus our own markers. */
+function clean(blocks: any[]): any[] {
+  return blocks.map(b => {
+    if (b && b._broken_input !== undefined) {
+      const {_broken_input, ...rest} = b;
+      return rest;
+    }
+    return b;
+  });
+}
+
+function answer(chat: Chat): Promise<void> {
+  return awake(async () => {
+    try {
+      await rounds(chat);
+    } catch (e: any) {
+      // A tool call left without its result would make every later request fail.
+      const last = chat.turns[chat.turns.length - 1];
+      if (last?.role === 'assistant' && last.blocks.some(x => x?.type === 'tool_use')) last.blocks = [];
+      chat.turns.push({role: 'assistant', blocks: [], text: '', model: '', at: Date.now(), note: `Something went wrong: ${e?.message ?? e}`});
+    } finally {
+      update({chat, running: null, live: null, making: null});
+      await saveChat(chat).catch(() => {});
+    }
+  });
+}
+
+async function rounds(chat: Chat): Promise<void> {
+  const s = await loadSettings();
+  const model = speaker(s.model);
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const run = stream(chatRequest(chat, s), sofar => update({live: sofar}));
+    update({running: run, live: '', making: null});
+    const res = await run.done;
+    const partial = current().live ?? '';
+    if (!res.ok) {
+      chat.turns.push({role: 'assistant', blocks: [], text: res.stopped ? partial : '', model, at: Date.now(), note: res.message});
+      break;
+    }
+    const calls = res.blocks.filter(b => b.type === 'tool_use');
+    let note: string | undefined;
+    if (res.stop === 'refusal') note = 'The AI declined to answer this.';
+    else if (res.stop === 'max_tokens') note = 'The answer was cut short.';
+    // Keep the original blocks (the API needs them back), but show only the text.
+    chat.turns.push({role: 'assistant', blocks: res.stop === 'max_tokens' && calls.length ? [] : clean(res.blocks), text: res.text, model, at: Date.now(), note});
+    if (res.stop !== 'tool_use' || !calls.length) break;
+
+    update({chat, live: null});
+    const results: any[] = [];
+    const made: Made[] = [];
+    for (const call of calls) {
+      const r = await runTool(call, chat, s, m => update({making: m}));
+      results.push(r.result);
+      if (r.made) made.push(r.made);
+    }
+    chat.turns.push({role: 'tool', results, made, at: Date.now()});
+    await saveChat(chat);
+  }
+}
+
+const SHOWS = ['page', 'lasso', 'selection'];
+
+/** What the AI was last shown of the page: in the chips waiting, else earlier in the chat. */
+function lastShown(waiting: Attachment[], chat: Chat | null): Attachment | null {
+  for (let i = waiting.length - 1; i >= 0; i--) if (SHOWS.includes(waiting[i].kind)) return waiting[i];
+  const turns = chat?.turns ?? [];
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const t = turns[i];
+    if (t.role !== 'user') continue;
+    for (let j = t.attached.length - 1; j >= 0; j--) if (SHOWS.includes(t.attached[j].kind)) return t.attached[j];
+  }
+  return null;
+}
+
+/**
+ * The panel stays open while pages are turned. If what the AI last saw was a
+ * whole page and another page is on screen now, show it the page on screen
+ * instead (a lasso or a selection stays what it is).
+ */
+async function followPage(waiting: Attachment[], chat: Chat | null): Promise<Attachment[]> {
+  const shown = lastShown(waiting, chat);
+  if (!shown || shown.kind !== 'page') return waiting;
+  try {
+    const here = await whereNow();
+    if (shown.file === here.file && shown.page === here.page) return waiting;
+    const fresh = await pageAttachment(here);
+    update({origin: here});
+    return [...waiting.filter(w => w.kind !== 'page'), fresh];
+  } catch {
+    return waiting; // can't tell where we are: keep what was there
+  }
+}
+
+let sending = false;
+
+export async function send(question: string, extra: Attachment[] = []): Promise<void> {
+  const st = current();
+  if (st.running || sending) return;
+  sending = true; // until the answer is done, so a second tap can't ask twice
+  try {
+    const attached = [...(await followPage(st.waiting, st.chat)), ...extra];
+    const chat = st.chat ?? (await startChat(question, attached));
+    chat.turns.push({role: 'user', text: question, attached, at: Date.now()});
+    update({chat, waiting: [], prompt: ''});
+    await saveChat(chat);
+    await answer(chat);
+  } finally {
+    sending = false;
+  }
+}
+
+/** Ask again after an answer failed or was stopped. */
+export async function retry(): Promise<void> {
+  const st = current();
+  const chat = st.chat;
+  if (!chat || st.running) return;
+  const last = chat.turns[chat.turns.length - 1];
+  if (last?.role === 'assistant' && last.blocks.length === 0) chat.turns.pop();
+  update({chat});
+  await answer(chat);
+}
+
+export function stopAnswer(): void {
+  current().running?.stop();
+}
+
+/** An answer, as it is, into a new typed notebook. */
+export async function saveAsNotebook(text: string): Promise<void> {
+  const chat = current().chat;
+  const title = chat?.title ?? 'SuperAgent';
+  update({making: 'Saving as a notebook…'});
+  try {
+    const path = await awake(() => makeNotebook(title, text, m => update({making: m})));
+    update({making: null, notice: {text: `Saved “${title}” in INBOX.`, open: path}});
+  } catch (e: any) {
+    update({making: null, notice: {text: `Could not save it: ${e?.message ?? e}`}});
+  }
+}
