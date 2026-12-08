@@ -9,7 +9,7 @@ import {retry, saveAsNotebook, send, stopAnswer} from './conversation';
 import {notebookOnTemplate} from './maker';
 import {Markdown, plain} from './markdown';
 import {awake, Agent} from './native';
-import {openFile} from './notebook';
+import {hasStarter, openFile} from './notebook';
 import {putOnPage} from './onpage';
 import {current, update} from './session';
 import {Attachment, Made, picturesDir, Settings, stamp, Turn} from './store';
@@ -24,6 +24,11 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
   const [draft, setDraft] = useState(st.prompt);
   const [pen, setPen] = useState(false);
   const scroller = useRef<ScrollView>(null);
+  const [needStarter, setNeedStarter] = useState(false);
+  useEffect(() => {
+    if (current().origin?.app === 'DOC') hasStarter().then(h => setNeedStarter(!h));
+    else setNeedStarter(false);
+  }, [st.origin]);
 
   // A lasso or selection button pressed while the panel is open fills the box.
   useEffect(() => {
@@ -91,6 +96,13 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
             <Text style={{fontSize: z.small, color: '#000', marginTop: 8, marginBottom: z.pad}}>
               {who} sees what's in the chips below the conversation. Ask anything, or start with one of these:
             </Text>
+            {needStarter ? (
+              <View style={[s.card, {padding: z.pad * 0.6, marginBottom: z.pad}]}>
+                <Text style={{fontSize: z.small, color: '#000'}}>
+                  First time? Open SuperAgent once inside any notebook (tap its button there). After that it can also make notebooks while you read PDFs and books.
+                </Text>
+              </View>
+            ) : null}
             <View style={ui.wrap}>
               {starters.map(x => (
                 <Chip key={x.label} label={x.label} z={z} onPress={() => go(x.ask)} />

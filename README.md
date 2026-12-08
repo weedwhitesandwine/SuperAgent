@@ -35,6 +35,10 @@ You bring your own API key for each service you want to use.
 
 If you can't paste on the tablet, put the key alone in a text file at `MyStyle/Plugins/SuperAgent/key.txt`. Then tap **Read key from file** in that service's section. The file is deleted once the key is saved.
 
+## First time: open it in a notebook
+
+Open SuperAgent for the first time inside a **notebook**, not a PDF or book: tap its toolbar button once in any note. The Supernote only lets plugins create notebooks while the Notes app is open, so on that first visit SuperAgent keeps a blank notebook to start from. After that, **Save as notebook** and making notebooks work from PDFs and books too. Until then, the panel shows a reminder when it's opened in a PDF.
+
 ## Choosing a model
 
 - **Claude:** Sonnet, Opus and Haiku are offered. **Quick / Thorough** sets how long Claude thinks before it answers.
@@ -47,7 +51,7 @@ If you can't paste on the tablet, put the key alone in a text file at `MyStyle/P
 
 - **Keys stay encrypted.** Each key is encrypted on the tablet with a key held by Android's protected key store. It is only ever sent to its own service, at that service's fixed address (for "another service", the address you typed). Settings shows only the last four characters.
 - **What is sent:** questions, and the pages or text you attach, go from the Supernote straight to the service you chose. Nothing goes anywhere else.
-- **Chats stay on the tablet.** They and their pictures are saved only on the tablet, in the plugin's own folder. Pictures that belong to no chat are cleared after a day.
+- **Chats stay on the tablet.** They and their pictures are saved only on the tablet, in the plugin's private storage, where they survive plugin updates. Pictures that belong to no chat are cleared after a day.
 
 ## Battery
 

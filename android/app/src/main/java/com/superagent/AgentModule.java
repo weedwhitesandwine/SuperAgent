@@ -104,6 +104,18 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> p.resolve(true), (long) Math.max(0, ms));
     }
 
+    /**
+     * Where settings, chats and pictures live: the plugin host's own storage,
+     * which, unlike the plugin's installation folder, survives plugin updates.
+     */
+    @ReactMethod
+    public void dataDir(Promise p) {
+        File d = new File(getReactApplicationContext().getFilesDir(), "superagent/data");
+        //noinspection ResultOfMethodCallIgnored
+        d.mkdirs();
+        p.resolve(d.getAbsolutePath() + "/");
+    }
+
     /** Give the input focus back to the page, so the tablet sees which file is open. */
     @ReactMethod
     public void releaseFocus(Promise p) {

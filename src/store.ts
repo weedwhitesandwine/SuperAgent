@@ -7,13 +7,43 @@ import {Choice, DEFAULT_CHAT, DEFAULT_MAKER, ServiceId} from './services';
 
 let home = '';
 
-/** The plugin's private folder, with a trailing slash. */
+/**
+ * The plugin's private folder, with a trailing slash. It is outside the
+ * plugin's installation folder, which every update replaces.
+ */
 export async function homeDir(): Promise<string> {
   if (home) return home;
-  const d = (await PluginManager.getPluginDirPath()) || '';
-  if (!d) throw new Error("The plugin's folder could not be found.");
-  home = d.endsWith('/') ? d : d + '/';
+  const d = await Agent.dataDir();
+  await moveFromInstallFolder(d);
+  home = d;
   return home;
+}
+
+/**
+ * Earlier versions kept everything in the installation folder: bring settings,
+ * chats, pictures and the starter notebook across once, pointing the chats at
+ * the pictures' new place.
+ */
+async function moveFromInstallFolder(to: string): Promise<void> {
+  try {
+    const raw = (await PluginManager.getPluginDirPath()) || '';
+    if (!raw) return;
+    const from = raw.endsWith('/') ? raw : raw + '/';
+    if (from === to || (await Agent.exists(to + 'settings.json')) || !(await Agent.exists(from + 'settings.json'))) return;
+    for (const n of await Agent.list(from)) if (n.startsWith('starter-')) await Agent.copyFile(from + n, to + n);
+    for (const sub of ['pictures/', 'chats/']) {
+      await Agent.makeDir(to + sub);
+      for (const n of await Agent.list(from + sub)) {
+        if (sub === 'chats/' && n.endsWith('.json')) {
+          const text = await Agent.readText(from + sub + n);
+          if (text) await Agent.writeText(to + sub + n, text.split(from).join(to));
+        } else await Agent.copyFile(from + sub + n, to + sub + n);
+      }
+    }
+    await Agent.copyFile(from + 'settings.json', to + 'settings.json');
+  } catch {
+    // nothing to bring across, or it can't be read: start afresh
+  }
 }
 
 export async function picturesDir(): Promise<string> {

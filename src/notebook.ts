@@ -251,6 +251,15 @@ async function starterPath(size: Size): Promise<string> {
   return `${await homeDir()}starter-${size.width}x${size.height}.note`;
 }
 
+/** Whether notebooks can be made while a PDF or book is open (the starter exists). */
+export async function hasStarter(): Promise<boolean> {
+  try {
+    return await Agent.exists(await starterPath(await pageSize()));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * New notebooks can only be created while the Notes app is open, so the first
  * time the panel opens in a notebook a blank starter is made and kept.
@@ -286,7 +295,7 @@ export async function writeNotebook(title: string, pages: Page[], size: Size, te
     // Not in the Notes app (a PDF or book is open): start from the starter.
     const starter = await starterPath(size);
     if (!(await Agent.exists(starter))) {
-      throw new Error('To make notebooks while reading a PDF or book, first open SuperAgent once inside any notebook. After that it works from anywhere.');
+      throw new Error('Open SuperAgent once inside any notebook first (tap its button there). After that it can make notebooks while you read PDFs and books.');
     }
     await Agent.copyFile(starter, path);
     if (pages.length === 1 && template === PLAIN_PAGE) {
