@@ -46,6 +46,31 @@ async function moveFromInstallFolder(to: string): Promise<void> {
   }
 }
 
+/**
+ * The tablet only writes pictures and notebooks for a plugin inside the
+ * plugin's installation folder; they are made here, then moved to homeDir.
+ */
+export async function workDir(): Promise<string> {
+  const raw = (await PluginManager.getPluginDirPath()) || '';
+  if (!raw) throw new Error("The plugin's folder could not be found.");
+  const d = (raw.endsWith('/') ? raw : raw + '/') + 'work/';
+  await Agent.makeDir(d);
+  return d;
+}
+
+/** Make a file with `make` in the work folder, then move it to `dest`. */
+export async function madeThere(name: string, dest: string, make: (tmp: string) => Promise<unknown>): Promise<string> {
+  const tmp = (await workDir()) + name;
+  try {
+    await make(tmp);
+    if (!(await Agent.exists(tmp))) throw new Error('The tablet did not write ' + name);
+    await Agent.copyFile(tmp, dest);
+    return dest;
+  } finally {
+    await Agent.remove(tmp).catch(() => undefined);
+  }
+}
+
 export async function picturesDir(): Promise<string> {
   const d = (await homeDir()) + 'pictures/';
   await Agent.makeDir(d);

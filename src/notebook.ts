@@ -3,7 +3,7 @@
 import {PluginCommAPI, PluginFileAPI, PointUtils} from 'sn-plugin-lib';
 import {parse} from './markdown';
 import {Agent} from './native';
-import {homeDir} from './store';
+import {homeDir, madeThere} from './store';
 
 export const INBOX = '/storage/emulated/0/INBOX';
 export const TEMPLATES = '/storage/emulated/0/MyStyle/Plugins/SuperAgent/Templates';
@@ -269,7 +269,9 @@ export async function keepStarter(): Promise<void> {
     const size = await pageSize();
     const p = await starterPath(size);
     if (await Agent.exists(p)) return;
-    await PluginFileAPI.createNote({notePath: p, template: PLAIN_PAGE, mode: 0, isPortrait: true});
+    await madeThere(`starter-${size.width}x${size.height}.note`, p, async tmp =>
+      ok(await PluginFileAPI.createNote({notePath: tmp, template: PLAIN_PAGE, mode: 0, isPortrait: true}), 'starter notebook'),
+    );
   } catch {
     // tried; making a notebook from a PDF will explain what to do
   }
