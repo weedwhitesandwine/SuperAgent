@@ -1,7 +1,7 @@
 // Settings: AI services and their keys, which model answers and which makes
 // things, how the panel sits, quick questions and a note about you.
 import React, {useState} from 'react';
-import {ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View} from 'react-native';
+import {ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {STANDARD_STARTERS} from './ai';
 import {Agent} from './native';
 import {CLAUDE_MODELS, Choice, firstChoice, modelName, service, ServiceId, SERVICES, usableModels} from './services';
@@ -32,6 +32,9 @@ export function SettingsView({
   const [newLabel, setNewLabel] = useState('');
   const [newAsk, setNewAsk] = useState('');
   const [loading, setLoading] = useState<ServiceId | null>(null);
+  // Messages show in the panel: the tablet's pop-up messages appear behind it.
+  const [msg, setMsg] = useState('');
+  const say = (t: string) => setMsg(t);
   const starters = settings.starters ?? STANDARD_STARTERS;
 
   const change = async (c: Partial<Settings>) => {
@@ -47,10 +50,13 @@ export function SettingsView({
     try {
       const list = usableModels(id, await Agent.listModels(id, settings.customBase));
       await change({models: {...(await loadSettings()).models, [id]: list}});
-      if (!list.length && !quiet) ToastAndroid.show('The service listed no models that can read pages. Type a model name instead.', ToastAndroid.LONG);
+      if (!list.length && !quiet) say('The service listed no models that can read pages. Type a model name instead.');
       return list;
     } catch (e: any) {
-      if (!quiet) ToastAndroid.show(`Could not read the models: ${e?.message ?? e}`, ToastAndroid.LONG);
+      const m = String(e?.message ?? e);
+      const name = SERVICES.find(x => x.id === id)?.short ?? 'The service';
+      if (!quiet)
+        say(/^(401|403)\b/.test(m) ? `${name} did not accept the API key, so its models could not be read. Check the key above.` : `Could not read the models: ${m}`);
       return [];
     } finally {
       setLoading(null);
@@ -68,23 +74,23 @@ export function SettingsView({
     if (!k[settings.model.service] || !settings.model.model) c.model = {service: id, model: firstChoice(id, list, false)};
     if (!k[settings.maker.service] || !settings.maker.model) c.maker = {service: id, model: firstChoice(id, list, true)};
     if (Object.keys(c).length) await change(c);
-    ToastAndroid.show('Key saved', ToastAndroid.SHORT);
+    say('Key saved');
   };
 
   const store = async (id: ServiceId) => {
     try {
       await keyAdded(id, await Agent.saveKey(id, typed));
     } catch (e: any) {
-      ToastAndroid.show(e?.message ?? 'Could not save the key', ToastAndroid.LONG);
+      say(e?.message ?? 'Could not save the key');
     }
   };
 
   const fromFile = async (id: ServiceId) => {
     try {
       await keyAdded(id, await Agent.importKeyFile(id, KEY_FILE));
-      ToastAndroid.show('Key saved; the file was removed', ToastAndroid.LONG);
+      say('Key saved; the file was removed');
     } catch (e: any) {
-      ToastAndroid.show(e?.message ?? 'No key file found', ToastAndroid.LONG);
+      say(e?.message ?? 'No key file found');
     }
   };
 
@@ -110,10 +116,20 @@ export function SettingsView({
       return;
     }
     await deleteAllChats();
-    update({chat: null});
+    update({chat: null, notice: null});
     setSure(false);
-    ToastAndroid.show('All chats deleted', ToastAndroid.SHORT);
+    say(`All chats deleted. ${traces(await Agent.clearTraces().catch(() => null))}`);
   };
+
+  /** What clearing the tablet's traces managed, in a sentence. */
+  const traces = (r: {memory: boolean; files: number; clipboard: boolean} | null) =>
+    !r
+      ? 'The tablet’s log could not be cleared.'
+      : r.memory || r.files
+        ? `The tablet’s log was cleared${r.clipboard ? ', and the copied answer taken off the clipboard' : ''}.`
+        : 'The tablet would not let its log be cleared; it is cleared when the tablet restarts.';
+
+  const clearLog = async () => say(traces(await Agent.clearTraces().catch(() => null)));
 
   const h = (t: string) => <Text style={[s.head, {fontSize: z.body, marginTop: z.pad * 1.4, marginBottom: z.pad * 0.5}]}>{t}</Text>;
   const p = (t: string) => <Text style={{fontSize: z.small, color: '#000', marginBottom: z.pad * 0.5}}>{t}</Text>;
@@ -180,7 +196,8 @@ export function SettingsView({
   };
 
   return (
-    <ScrollView contentContainerStyle={{padding: z.pad, paddingBottom: z.pad * 3}} keyboardShouldPersistTaps="handled">
+    <View style={{flex: 1}}>
+    <ScrollView style={{flex: 1}} contentContainerStyle={{padding: z.pad, paddingBottom: z.pad * 3}} keyboardShouldPersistTaps="handled">
       <Text style={{fontSize: z.title, fontWeight: 'bold', color: '#000'}}>Settings</Text>
 
       {h('AI services')}
@@ -284,7 +301,16 @@ export function SettingsView({
 
       {h('Privacy')}
       {p('Questions, and the pages or text you attach, go from this Supernote straight to the service you chose, with your key. Nothing goes anywhere else. Chats are saved only on this Supernote.')}
+      {p('The Supernote also keeps a running log of its own, which can record words you write with the handwriting keyboard and text that apps read from pages. Deleting all chats clears it too; this clears it on its own.')}
+      <Button label="Clear the tablet’s log" onPress={clearLog} z={z} style={s.left} />
     </ScrollView>
+      {msg ? (
+        <View style={[s.msg, {padding: z.pad * 0.6}]}>
+          <Text style={{flex: 1, fontSize: z.small, color: '#000'}}>{msg}</Text>
+          <Chip label="✕" z={z} onPress={() => setMsg('')} />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -384,8 +410,8 @@ function ModelPicker({
                     setOwn('');
                   }}
                 />
-                <Button label="Refresh list" z={z} style={{marginLeft: 10}} onPress={() => loadModels(svc)} />
               </View>
+              <Button label="Refresh the list" z={z} style={{alignSelf: 'flex-start'}} onPress={() => loadModels(svc)} />
             </View>
           )}
         </View>
@@ -395,6 +421,7 @@ function ModelPicker({
 }
 
 const s = StyleSheet.create({
+  msg: {flexDirection: 'row', alignItems: 'center', borderTopWidth: 2, borderTopColor: '#000', backgroundColor: '#fff'},
   head: {fontWeight: 'bold', color: '#000'},
   row: {flexDirection: 'row', alignItems: 'center', marginBottom: 14},
   rowTight: {flexDirection: 'row', alignItems: 'center'},

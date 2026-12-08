@@ -28,7 +28,7 @@ export function Chats({z, back}: {z: Sizes; back: () => void}) {
 
   const open = async (id: string) => {
     const c = await loadChat(id);
-    if (c) update({chat: c});
+    if (c) update({chat: c, notice: null});
     back();
   };
 

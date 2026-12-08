@@ -84,18 +84,24 @@ final class SheetWindow {
         FrameLayout f = new FrameLayout(rc.getApplicationContext()) {
             @Override
             public boolean dispatchTouchEvent(MotionEvent e) {
-                if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
-                    // A tap on the keyboard also lands outside the sheet: keep the
-                    // focus while the keyboard is up, or typing would stop.
-                    if (keyboardHeight(this) == 0) setFocused(false);
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_OUTSIDE) {
+                    // A tap on the page comes with its place; a tap on the keyboard
+                    // (another app's window) comes with none, as 0,0. A tap on the
+                    // page puts the keyboard away and hands the focus back; a tap on
+                    // the keyboard keeps both, or typing would stop.
+                    boolean onKeyboard = e.getX() == 0f && e.getY() == 0f;
+                    if (!onKeyboard || keyboardHeight(this) == 0) letGo();
                     fitKeyboardSoon();
                     return false;
                 }
-                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                if (a == MotionEvent.ACTION_DOWN) {
                     setFocused(true);
                     fitKeyboardSoon();
                 }
-                return super.dispatchTouchEvent(e);
+                boolean r = super.dispatchTouchEvent(e);
+                if (a == MotionEvent.ACTION_UP) keyboardForTapSoon(e.getRawX(), e.getRawY());
+                return r;
             }
         };
         // The tablet doesn't resize a floating window for the keyboard, so the
@@ -122,7 +128,10 @@ final class SheetWindow {
         p.gravity = Gravity.TOP | Gravity.START;
         p.x = x;
         p.y = y;
-        p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        // The keyboard comes up only when a text field is tapped, never by itself
+        // when the sheet gets the focus back.
+        p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN;
         try {
             wm.addView(f, p);
         } catch (Throwable t) {
@@ -153,6 +162,48 @@ final class SheetWindow {
         }
     }
 
+    /**
+     * Put the keyboard away, leave the text field and hand the input focus back
+     * to the page. UI thread.
+     */
+    static void letGo() {
+        FrameLayout f = frame;
+        if (f == null) return;
+        try {
+            InputMethodManager imm = (InputMethodManager) f.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(f.getWindowToken(), 0);
+        } catch (Throwable t) {
+            Log.w(TAG, "sheet: hide keyboard", t);
+        }
+        View v = f.findFocus();
+        if (v != null) v.clearFocus();
+        setFocused(false);
+        fitKeyboardSoon();
+    }
+
+    /**
+     * The first tap on a text field arrives while the sheet is still taking the
+     * focus, too early for the field to bring up the keyboard. Shortly after the
+     * tap, if a text field has the focus and the tap was on it, bring it up.
+     */
+    static void keyboardForTapSoon(float rawX, float rawY) {
+        Runnable r = () -> keyboardForTap(rawX, rawY);
+        ui.postDelayed(r, 200);
+        ui.postDelayed(r, 550);
+    }
+
+    private static void keyboardForTap(float rawX, float rawY) {
+        FrameLayout f = frame;
+        if (f == null || keyboardHeight(f) > 0) return;
+        View v = f.findFocus();
+        if (!(v instanceof android.widget.EditText)) return;
+        int[] at = new int[2];
+        v.getLocationOnScreen(at);
+        if (rawX < at[0] || rawX > at[0] + v.getWidth() || rawY < at[1] || rawY > at[1] + v.getHeight()) return;
+        InputMethodManager imm = (InputMethodManager) f.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && imm.showSoftInput(v, 0)) Log.i(TAG, "sheet: keyboard brought up for the tapped field");
+    }
+
     private static int keyboardRoom = 0;
 
     /** How much of the sheet the on-screen keyboard covers now, in pixels (0 if it is down). */
@@ -180,7 +231,16 @@ final class SheetWindow {
         if (f == null) return;
         int h = keyboardHeight(f);
         if (h == keyboardRoom) return;
+        boolean wentDown = keyboardRoom > 0 && h == 0;
         keyboardRoom = h;
+        if (wentDown) {
+            // Put away (by its own button or after sending): leave the text
+            // field, so the keyboard doesn't spring back at the next touch,
+            // and give the page its focus back.
+            View v = f.findFocus();
+            if (v != null) v.clearFocus();
+            setFocused(false);
+        }
         f.setPadding(0, 0, 0, h);
         Log.i(TAG, "sheet: room for the keyboard " + h);
     }
@@ -220,6 +280,7 @@ final class SheetWindow {
      */
     static void hold(boolean on) {
         holds = Math.max(0, holds + (on ? 1 : -1));
+        Log.i(TAG, "sheet: holds " + holds);
         if (!on && holds == 0 && frame == null) {
             ui.removeCallbacks(nap);
             ui.postDelayed(nap, NAP_DELAY_MS);

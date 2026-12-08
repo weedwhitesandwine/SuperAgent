@@ -5,6 +5,7 @@ import {service} from './services';
 import {freePath, makeNotebook, pageSize, safeName, TEMPLATES, writeNotebook} from './notebook';
 import {Agent} from './native';
 import {Chat, Made, Settings} from './store';
+import {update} from './session';
 
 const NOTEBOOK_SYSTEM = [
   'You write the contents of a typed notebook for a Supernote, a black-and-white e-ink tablet.',
@@ -63,8 +64,9 @@ const TEMPLATE_SCHEMA = {
 
 async function compose(chat: Chat, s: Settings, system: string, job: string, format?: {schema: object}): Promise<string> {
   const run = stream(makerRequest(s, system, chat, job, format));
+  update({running: run}); // so Stop reaches it too
   const res = await run.done;
-  if (!res.ok) throw new Error(res.message);
+  if (!res.ok) throw Object.assign(new Error(res.message), {stopped: !!res.stopped});
   if (res.stop === 'refusal') throw new Error(`${service(s.maker.service).short} declined to make this.`);
   if (!res.text.trim()) throw new Error('Nothing came back to make it from.');
   return res.text;
@@ -90,8 +92,8 @@ const JSON_ONLY =
 async function design(chat: Chat, s: Settings, job: string): Promise<any> {
   try {
     return jsonIn(await compose(chat, s, TEMPLATE_SYSTEM, job, TEMPLATE_SCHEMA));
-  } catch (e) {
-    if (s.maker.service === 'anthropic') throw e;
+  } catch (e: any) {
+    if (s.maker.service === 'anthropic' || e?.stopped) throw e;
     return jsonIn(await compose(chat, s, TEMPLATE_SYSTEM, `${job}\n\n${JSON_ONLY}`));
   }
 }

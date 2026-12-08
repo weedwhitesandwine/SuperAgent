@@ -46,24 +46,48 @@ export default function Sheet() {
 
 function Header({z, view, setView, fresh, who, model}: {z: Sizes; view: View_; setView: (v: View_) => void; fresh: () => void; who: string; model: string}) {
   const close = () => Agent.hideSheet();
+  // In a narrow panel (or with large text) the buttons go on a row of their
+  // own under the name, so none is squeezed out or cut off.
+  const [width, setWidth] = useState(0);
+  const compact = width > 0 && width < z.body * 36;
+  const brand = (
+    <View style={s.brand}>
+      <Text style={{fontSize: z.title, fontWeight: 'bold', color: '#000'}} numberOfLines={1}>
+        {who}
+      </Text>
+      <Text style={{fontSize: z.small * 0.85, color: '#000', letterSpacing: 1}} numberOfLines={1}>
+        {model ? model.toUpperCase() : 'NO MODEL CHOSEN'}
+      </Text>
+    </View>
+  );
+  const buttons =
+    view === 'talk' ? (
+      <>
+        <Button label="New" onPress={fresh} z={z} style={compact ? s.gapRight : s.gap} />
+        <Button label="Chats" onPress={() => setView('chats')} z={z} style={compact ? s.gapRight : s.gap} />
+        <Button label="Settings" onPress={() => setView('settings')} z={z} style={compact ? s.gapRight : s.gap} />
+      </>
+    ) : (
+      <Button label="‹ Back" onPress={() => setView('talk')} z={z} style={compact ? s.gapRight : s.gap} />
+    );
+  const shut = <Button label="✕" onPress={close} z={z} solid style={[s.gap, {minWidth: z.body * 2.3}]} />;
   return (
-    <View style={[s.header, {paddingHorizontal: z.pad, paddingVertical: z.pad * 0.6}]}>
-      <View style={s.brand}>
-        <Text style={{fontSize: z.title, fontWeight: 'bold', color: '#000'}}>{who}</Text>
-        <Text style={{fontSize: z.small * 0.85, color: '#000', letterSpacing: 1}} numberOfLines={1}>
-          {model ? model.toUpperCase() : 'NO MODEL CHOSEN'}
-        </Text>
-      </View>
-      {view === 'talk' ? (
+    <View style={[s.header, {paddingHorizontal: z.pad, paddingVertical: z.pad * 0.6}]} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
+      {compact ? (
         <>
-          <Button label="New" onPress={fresh} z={z} style={s.gap} />
-          <Button label="Chats" onPress={() => setView('chats')} z={z} style={s.gap} />
-          <Button label="Settings" onPress={() => setView('settings')} z={z} style={s.gap} />
+          <View style={s.line}>
+            {brand}
+            {shut}
+          </View>
+          <View style={[s.line, {marginTop: z.pad * 0.5}]}>{buttons}</View>
         </>
       ) : (
-        <Button label="‹ Back" onPress={() => setView('talk')} z={z} style={s.gap} />
+        <View style={s.line}>
+          {brand}
+          {buttons}
+          {shut}
+        </View>
       )}
-      <Button label="✕" onPress={close} z={z} solid style={[s.gap, {minWidth: z.body * 2.3}]} />
     </View>
   );
 }
@@ -72,7 +96,9 @@ const s = StyleSheet.create({
   page: {flex: 1, backgroundColor: '#fff'},
   edgeLeft: {borderLeftWidth: 4, borderLeftColor: '#000'},
   edgeRight: {borderRightWidth: 4, borderRightColor: '#000'},
-  header: {flexDirection: 'row', alignItems: 'center', borderBottomWidth: 3, borderBottomColor: '#000'},
-  brand: {flex: 1},
+  header: {borderBottomWidth: 3, borderBottomColor: '#000'},
+  line: {flexDirection: 'row', alignItems: 'center'},
+  brand: {flex: 1, minWidth: 0},
   gap: {marginLeft: 10},
+  gapRight: {marginRight: 10},
 });

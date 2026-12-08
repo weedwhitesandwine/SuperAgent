@@ -45,11 +45,20 @@ async function allowed() {
   return true;
 }
 
-let busy = false;
+// When a press began, while it is still being handled. A press that has hung
+// (the tablet never answered) stops blocking the next one after a while.
+let busySince = 0;
+
+/** A message: in the panel when it is open (pop-ups appear behind it), else a pop-up. */
+async function tell(text) {
+  if (await Agent.sheetShown().catch(() => false)) update({notice: {text}});
+  else ToastAndroid.show(text, ToastAndroid.LONG);
+}
 
 async function pressed(id) {
-  if (busy) return;
-  busy = true;
+  if (busySince && Date.now() - busySince < 20000) return;
+  busySince = Date.now();
+  await Agent.holdAwake(true).catch(() => undefined);
   try {
     if (!(await allowed())) {
       ToastAndroid.show('SuperAgent needs file and internet access to work.', ToastAndroid.LONG);
@@ -64,7 +73,7 @@ async function pressed(id) {
     const res = await PluginCommAPI.getCurrentFilePath();
     const path = (res && res.result) || '';
     const here = await whereAmI(path.toLowerCase().endsWith('.note') ? 'NOTE' : 'DOC');
-    if (!sameConversation(here) && !current().running) update({chat: null});
+    if (!sameConversation(here) && !current().running) update({chat: null, notice: null});
 
     let waiting = [];
     if (id === TOOLBAR) waiting = [await pageAttachment(here)];
@@ -72,7 +81,7 @@ async function pressed(id) {
     else if (id === SELECTION) {
       const sel = await selectionAttachment();
       if (!sel) {
-        ToastAndroid.show('Select some text first.', ToastAndroid.SHORT);
+        await tell('Select some text first.');
         return;
       }
       waiting = [sel];
@@ -85,9 +94,10 @@ async function pressed(id) {
     const s = await loadSettings();
     await Agent.showSheet({side: s.side, share: s.share});
   } catch (e) {
-    ToastAndroid.show(`SuperAgent: ${(e && e.message) || e}`, ToastAndroid.LONG);
+    await tell(`SuperAgent: ${(e && e.message) || e}`);
   } finally {
-    busy = false;
+    busySince = 0;
+    Agent.holdAwake(false).catch(() => undefined);
   }
 }
 

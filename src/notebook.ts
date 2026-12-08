@@ -308,6 +308,9 @@ export async function writeNotebook(title: string, pages: Page[], size: Size, te
     // open in the Notes app, so open it, then build it there.
     progress?.('Opening the new notebook…');
     await Agent.releaseFocus(); // so the tablet sees the notebook come to the front
+    await Agent.sleep(300);
+    // The file being read now, to go back to once the notebook is built.
+    const back: any = await PluginCommAPI.getCurrentFilePath().catch(() => null);
     await PluginFileAPI.openFile(path, 0);
     const until = Date.now() + 15000;
     for (;;) {
@@ -319,7 +322,12 @@ export async function writeNotebook(title: string, pages: Page[], size: Size, te
     for (let i = 0; i < pages.length; i++) ok(await PluginFileAPI.insertNotePage({notePath: path, page: i, template}), `add page ${i + 1}`);
     ok(await PluginFileAPI.removeNotePage(path, pages.length), 'remove the starter page');
     await fill(path, pages, size, progress);
-    await PluginCommAPI.reloadFile().catch(() => undefined);
+    // Left open after being rebuilt underneath it, the notebook shows a broken
+    // page count until it is reopened. Go back to what was being read; the new
+    // notebook opens cleanly from the panel's Open button.
+    const was: string = back?.result ?? '';
+    if (was && was !== path) await PluginFileAPI.openFile(was, -1).catch(() => undefined);
+    else await PluginFileAPI.openFile(path, 0).catch(() => undefined);
     return path;
   } catch (e) {
     await Agent.remove(path).catch(() => undefined);

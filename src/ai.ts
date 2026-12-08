@@ -26,7 +26,7 @@ export const TOOLS = [
   {
     name: 'make_notebook',
     description:
-      'Make a new typed notebook on the Supernote, saved in its INBOX folder. Use it when the person asks for notes, a summary, a plan, a checklist, a study sheet or anything else they want to keep as a notebook. A writer composes the pages from your brief and this conversation (including any pages shown), so put everything that matters into the brief.',
+      'Make a new typed notebook on the Supernote, saved in its INBOX folder. Use it only when the person asks for a notebook (or notes, a study sheet or a checklist to keep). Anything else they ask you to write, such as an essay, a summary, a letter or a plan, you write in your answer: they can save any answer as a notebook themselves. A writer composes the pages from your brief and this conversation (including any pages shown), so put everything that matters into the brief.',
     input_schema: {
       type: 'object',
       properties: {
@@ -41,7 +41,7 @@ export const TOOLS = [
   {
     name: 'make_template',
     description:
-      "Design a page template (a background to write on: lined or dotted paper, a planner page, a form, a tracker, a layout) and save it among the Supernote's own templates. Use it when the person asks for a template, a planner or a page layout.",
+      "Design a page template (a background to write on: lined or dotted paper, a planner page, a form, a tracker, a layout) and save it among the Supernote's own templates. Use it only when the person asks for a template, a planner page or a page layout.",
     input_schema: {
       type: 'object',
       properties: {
@@ -61,7 +61,7 @@ function systemText(s: Settings, c: Choice): string {
     `You are ${who}, open in a panel beside the page on a Supernote, an e-ink tablet people write on with a pen and read PDFs and books on.`,
     'Pictures you are shown are the page on screen (often handwriting, sometimes a document page) or a question the person wrote by hand. Read handwriting carefully; if a word is unclear, give your best reading and say it is uncertain rather than guessing silently.',
     'Your answer is read on a black-and-white e-ink screen about half the tablet wide. Keep answers as short as the question allows. Use plain Markdown: short paragraphs, headings, lists and bold. Avoid tables wider than three columns, emoji and images.',
-    'You can make typed notebooks and page templates on the tablet with your tools, when the person wants one. After making something, say in a sentence what you made.',
+    'You can make typed notebooks and page templates on the tablet with your tools, but only when the person asks for a notebook or a template. Write everything else (essays, summaries, letters, plans) in your answer. After making something, say in a sentence what you made.',
   ];
   if (s.aboutMe.trim()) parts.push(`About the person you are helping, in their words:\n${s.aboutMe.trim()}`);
   return parts.join('\n\n');
@@ -312,9 +312,11 @@ function friendly(status: number, message: string, who: string): string {
 }
 
 /** A short title for the chat list. */
-export function titleFor(question: string, attached: Attachment[], starters: Starter[]): string {
+export function titleFor(question: string, attached: Attachment[], starters: Starter[], file = ''): string {
   const starter = starters.find(x => x.ask === question);
-  const q = starter ? starter.label : question.replace(/\s+/g, ' ').trim();
+  // "Summarise" alone says nothing in the chat list or as a notebook's name: add what it was about.
+  const about = (file.split('/').pop() ?? '').replace(/\.[^.]+$/, '').trim();
+  const q = starter ? (about ? `${starter.label} – ${about}` : starter.label) : question.replace(/\s+/g, ' ').trim();
   const t = q || (attached.some(a => a.kind === 'writing') ? 'Handwritten question' : attached[0]?.label ?? 'Chat');
   return t.length > 60 ? t.slice(0, 58).trimEnd() + '…' : t;
 }

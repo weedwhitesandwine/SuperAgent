@@ -4,7 +4,7 @@ import {chatRequest, STANDARD_STARTERS, stream, titleFor} from './ai';
 import {speaker} from './services';
 import {pageAttachment, whereNow} from './context';
 import {runTool} from './maker';
-import {awake} from './native';
+import {Agent, awake} from './native';
 import {makeNotebook} from './notebook';
 import {current, update} from './session';
 import {Attachment, Chat, loadSettings, Made, saveChat, stamp} from './store';
@@ -16,7 +16,7 @@ async function startChat(question: string, attached: Attachment[]): Promise<Chat
   const o = current().origin ?? {app: 'NOTE' as const, file: '', page: 0};
   return {
     id: stamp(),
-    title: titleFor(question, attached, s.starters ?? STANDARD_STARTERS),
+    title: titleFor(question, attached, s.starters ?? STANDARD_STARTERS, o.file),
     app: o.app,
     file: o.file,
     page: o.page,
@@ -37,7 +37,11 @@ function clean(blocks: any[]): any[] {
   });
 }
 
+/** Set by Stop: no further round starts, and nothing more is made. */
+let cancelled = false;
+
 function answer(chat: Chat): Promise<void> {
+  cancelled = false;
   return awake(async () => {
     try {
       await rounds(chat);
@@ -77,12 +81,15 @@ async function rounds(chat: Chat): Promise<void> {
     const results: any[] = [];
     const made: Made[] = [];
     for (const call of calls) {
-      const r = await runTool(call, chat, s, m => update({making: m}));
+      const r = cancelled
+        ? {result: {type: 'tool_result', tool_use_id: call.id, content: 'Stopped by the user before this was made.', is_error: true}}
+        : await runTool(call, chat, s, m => update({making: m}));
       results.push(r.result);
       if (r.made) made.push(r.made);
     }
     chat.turns.push({role: 'tool', results, made, at: Date.now()});
     await saveChat(chat);
+    if (cancelled) break;
   }
 }
 
@@ -122,11 +129,26 @@ async function followPage(waiting: Attachment[], chat: Chat | null): Promise<Att
 
 let sending = false;
 
+/**
+ * Put the keyboard away and hand the input focus back to the page. While the
+ * panel holds the focus the tablet reports the last notebook as the file in
+ * front, even when a PDF is open.
+ */
+export async function giveBackFocus(): Promise<void> {
+  try {
+    await Agent.releaseFocus();
+    await Agent.sleep(300);
+  } catch {
+    // the panel is closing: nothing to give back
+  }
+}
+
 export async function send(question: string, extra: Attachment[] = []): Promise<void> {
   const st = current();
   if (st.running || sending) return;
   sending = true; // until the answer is done, so a second tap can't ask twice
   try {
+    await giveBackFocus();
     const attached = [...(await followPage(st.waiting, st.chat)), ...extra];
     const chat = st.chat ?? (await startChat(question, attached));
     chat.turns.push({role: 'user', text: question, attached, at: Date.now()});
@@ -150,13 +172,15 @@ export async function retry(): Promise<void> {
 }
 
 export function stopAnswer(): void {
+  cancelled = true;
   current().running?.stop();
 }
 
 /** An answer, as it is, into a new typed notebook. */
 export async function saveAsNotebook(text: string): Promise<void> {
   const chat = current().chat;
-  const title = chat?.title ?? 'SuperAgent';
+  const heading = /^#{1,3}\s+(.+)$/m.exec(text)?.[1]?.replace(/[*_`]/g, '').trim();
+  const title = (heading && heading.length <= 70 ? heading : chat?.title) || 'SuperAgent';
   update({making: 'Saving as a notebook…'});
   try {
     const path = await awake(() => makeNotebook(title, text, m => update({making: m})));

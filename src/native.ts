@@ -26,10 +26,14 @@ interface AgentNative {
   remove(path: string): Promise<boolean>;
   list(path: string): Promise<string[]>;
   copy(text: string): Promise<boolean>;
+  /** Clear the tablet's system log (in memory and its saved copies) and an answer left on the clipboard. */
+  clearTraces(): Promise<{memory: boolean; files: number; clipboard: boolean}>;
   exists(path: string): Promise<boolean>;
   copyFile(from: string, to: string): Promise<boolean>;
   padClear(): Promise<boolean>;
   padSave(path: string): Promise<boolean>;
+  /** The lowest inked row of a page picture, as a share of its height (0 = empty). */
+  inkBottom(path: string): Promise<number>;
   measure(items: Array<{text: string; size: number; bold: boolean; width: number}>): Promise<number[]>;
   drawTemplate(design: string, width: number, height: number, path: string): Promise<boolean>;
 }

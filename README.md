@@ -52,6 +52,7 @@ Open SuperAgent for the first time inside a **notebook**, not a PDF or book: tap
 - **Keys stay encrypted.** Each key is encrypted on the tablet with a key held by Android's protected key store. It is only ever sent to its own service, at that service's fixed address (for "another service", the address you typed). Settings shows only the last four characters.
 - **What is sent:** questions, and the pages or text you attach, go from the Supernote straight to the service you chose. Nothing goes anywhere else.
 - **Chats stay on the tablet.** They and their pictures are saved only on the tablet, in the plugin's private storage, where they survive plugin updates. Pictures that belong to no chat are cleared after a day.
+- **Clearing up.** Settings → **Delete all chats** removes every chat and its pictures. The Supernote also keeps a running system log of its own, which can record words written with the handwriting keyboard and text that apps read from pages; deleting all chats clears that log as well (in memory and the copies in its `Logs` folder), and **Clear the tablet's log** clears it on its own.
 
 ## Battery
 

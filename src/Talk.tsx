@@ -1,11 +1,11 @@
 // The conversation: questions, answers as they arrive, what the AI made, and
 // the box (or pen pad) to ask in.
 import React, {useEffect, useRef, useState} from 'react';
-import {Image, requireNativeComponent, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View, ViewStyle} from 'react-native';
+import {Image, requireNativeComponent, ScrollView, StyleSheet, Text, TextInput, View, ViewStyle} from 'react-native';
 import {STANDARD_STARTERS} from './ai';
 import {service} from './services';
-import {pageAttachment, whereAmI} from './context';
-import {retry, saveAsNotebook, send, stopAnswer} from './conversation';
+import {pageAttachment, whereNow} from './context';
+import {giveBackFocus, retry, saveAsNotebook, send, stopAnswer} from './conversation';
 import {notebookOnTemplate} from './maker';
 import {Markdown, plain} from './markdown';
 import {awake, Agent} from './native';
@@ -45,7 +45,7 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
       const path = (await picturesDir()) + `writing-${stamp()}.png`;
       const wrote = await Agent.padSave(path);
       if (!wrote && !q.trim()) {
-        ToastAndroid.show('Write your question on the pad first.', ToastAndroid.SHORT);
+        update({notice: {text: 'Write your question on the pad first.'}});
         return;
       }
       await Agent.padClear();
@@ -59,14 +59,13 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
   };
 
   const addPage = async () => {
-    const o = current().origin;
-    if (!o) return;
     try {
-      const here = await whereAmI(o.app);
+      await giveBackFocus();
+      const here = await whereNow();
       const a = await pageAttachment(here);
       update({origin: here, waiting: [...current().waiting.filter(w => w.kind !== 'page'), a]});
     } catch (e: any) {
-      ToastAndroid.show(e?.message ?? 'Could not get the page', ToastAndroid.SHORT);
+      update({notice: {text: `Could not get the page: ${e?.message ?? e}`}});
     }
   };
 
@@ -86,7 +85,9 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
               {settings.model.model ? `Add your ${who} API key to start` : `Choose a ${who} model to start`}
             </Text>
             <Text style={{fontSize: z.small, color: '#000', marginTop: 8, marginBottom: z.pad}}>
-              SuperAgent talks to Claude, Mistral, OpenAI, Gemini and others with your own key, straight from this Supernote. Settings explains how to add one.
+              {settings.model.model
+                ? 'SuperAgent talks to Claude, Mistral, OpenAI, Gemini and others with your own key, straight from this Supernote. Settings explains how to add one.'
+                : `In Settings, under “Answers come from”, pick one of ${who}’s models or type its name.`}
             </Text>
             <Button label="Open Settings" onPress={openSettings} z={z} solid />
           </View>
@@ -110,7 +111,7 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
             </View>
           </View>
         ) : (
-          turns.map((t, i) => <TurnView key={i} t={t} z={z} last={i === turns.length - 1} canPut={chat?.app === 'NOTE'} near={lassoBefore(turns, i)} />)
+          turns.map((t, i) => <TurnView key={i} t={t} z={z} last={i === turns.length - 1} canPut={(st.origin?.app ?? chat?.app) === 'NOTE'} near={lassoBefore(turns, i)} />)
         )}
         {busy && (
           <View style={{marginTop: z.pad}}>
@@ -122,7 +123,7 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
             ) : (
               <Text style={{fontSize: z.body, color: '#000'}}>…</Text>
             )}
-            {st.running && !st.making ? <Button label="Stop" onPress={stopAnswer} z={z} style={{alignSelf: 'flex-start', marginTop: z.pad * 0.6}} /> : null}
+            {st.running ? <Button label="Stop" onPress={stopAnswer} z={z} style={{alignSelf: 'flex-start', marginTop: z.pad * 0.6}} /> : null}
           </View>
         )}
       </ScrollView>
@@ -145,7 +146,9 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
         </View>
         <View style={s.askRow}>
           {pen ? (
-            <InkPad style={{flex: 1, height: z.body * 9, borderWidth: 2, borderColor: '#000', borderRadius: 12}} />
+            <View style={[s.pad, {height: z.body * 9}]}>
+              <InkPad style={s.fill} />
+            </View>
           ) : (
             <TextInput
               onFocus={() => Agent.fitKeyboard()}
@@ -197,11 +200,13 @@ function TurnView({t, z, last, canPut, near}: {t: Turn; z: Sizes; last: boolean;
   }
   const copy = async () => {
     await Agent.copy(plain(t.text));
-    ToastAndroid.show('Copied', ToastAndroid.SHORT);
+    update({notice: {text: 'Copied. Paste it into a text box or any app.'}});
   };
   const put = async () => {
+    await giveBackFocus();
+    update({notice: {text: 'Putting it on the page…'}});
     const problem = await putOnPage(plain(t.text), near);
-    ToastAndroid.show(problem ?? 'Added to the page. Lasso it to move it.', ToastAndroid.LONG);
+    update({notice: {text: problem ?? 'Added to the page, below the writing. Lasso it to move it.'}});
   };
   if (!t.text && !t.note && t.blocks.length) return null; // a reply that only asked to make something
   return (
@@ -266,5 +271,6 @@ const s = StyleSheet.create({
   footer: {borderTopWidth: 2, borderTopColor: '#000', backgroundColor: '#fff'},
   notice: {flexDirection: 'row', alignItems: 'center', borderWidth: 2, borderColor: '#000', borderRadius: 12},
   askRow: {flexDirection: 'row', alignItems: 'flex-end'},
+  pad: {flex: 1, borderWidth: 2, borderColor: '#000', borderRadius: 12, overflow: 'hidden'},
   input: {flex: 1, borderWidth: 2, borderColor: '#000', borderRadius: 12, color: '#000', textAlignVertical: 'top'},
 });

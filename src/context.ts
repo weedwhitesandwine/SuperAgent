@@ -25,13 +25,13 @@ async function maybe<T>(p: Promise<any>, what: string): Promise<T | null> {
 /** The file and page on screen now, telling notes from documents by the file. */
 export async function whereNow(): Promise<Origin> {
   const file = got<string>(await PluginCommAPI.getCurrentFilePath(), 'current file');
-  const page = got<number>(await PluginCommAPI.getCurrentPageNum(), 'current page');
-  return {app: file.toLowerCase().endsWith('.note') ? 'NOTE' : 'DOC', file, page};
+  return whereAmI(file.toLowerCase().endsWith('.note') ? 'NOTE' : 'DOC');
 }
 
 export async function whereAmI(app: 'NOTE' | 'DOC'): Promise<Origin> {
   const file = got<string>(await PluginCommAPI.getCurrentFilePath(), 'current file');
-  const page = got<number>(await PluginCommAPI.getCurrentPageNum(), 'current page');
+  // A notebook that is still loading reports page -1.
+  const page = Math.max(0, got<number>(await PluginCommAPI.getCurrentPageNum(), 'current page') ?? 0);
   return {app, file, page};
 }
 
