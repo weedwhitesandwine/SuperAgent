@@ -9,6 +9,7 @@ interface AgentNative {
   hideSheet(): Promise<boolean>;
   sheetShown(): Promise<boolean>;
   releaseFocus(): Promise<boolean>;
+  fitKeyboard(): void;
   dataDir(): Promise<string>;
   sleep(ms: number): Promise<boolean>;
   holdAwake(on: boolean): Promise<boolean>;

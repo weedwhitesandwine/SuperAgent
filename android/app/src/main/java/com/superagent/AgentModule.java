@@ -116,6 +116,12 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
         p.resolve(d.getAbsolutePath() + "/");
     }
 
+    /** Look again at whether the keyboard is up, and make room for it. */
+    @ReactMethod
+    public void fitKeyboard() {
+        UiThreadUtil.runOnUiThread(SheetWindow::fitKeyboardSoon);
+    }
+
     /** Give the input focus back to the page, so the tablet sees which file is open. */
     @ReactMethod
     public void releaseFocus(Promise p) {

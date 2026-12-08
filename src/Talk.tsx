@@ -148,6 +148,8 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
             <InkPad style={{flex: 1, height: z.body * 9, borderWidth: 2, borderColor: '#000', borderRadius: 12}} />
           ) : (
             <TextInput
+              onFocus={() => Agent.fitKeyboard()}
+              onBlur={() => Agent.fitKeyboard()}
               value={draft}
               onChangeText={setDraft}
               placeholder={turns.length ? 'Ask a follow-up' : `Ask ${who}`}

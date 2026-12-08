@@ -9,6 +9,9 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.inputmethod.InputMethodManager;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 
@@ -82,13 +85,25 @@ final class SheetWindow {
             @Override
             public boolean dispatchTouchEvent(MotionEvent e) {
                 if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
-                    setFocused(false);
+                    // A tap on the keyboard also lands outside the sheet: keep the
+                    // focus while the keyboard is up, or typing would stop.
+                    if (keyboardHeight(this) == 0) setFocused(false);
+                    fitKeyboardSoon();
                     return false;
                 }
-                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) setFocused(true);
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    setFocused(true);
+                    fitKeyboardSoon();
+                }
                 return super.dispatchTouchEvent(e);
             }
         };
+        // The tablet doesn't resize a floating window for the keyboard, so the
+        // sheet makes room itself: its content ends where the keyboard starts.
+        f.setOnApplyWindowInsetsListener((v, insets) -> {
+            ui.post(SheetWindow::fitKeyboard);
+            return insets;
+        });
         f.setBackgroundColor(Color.WHITE);
         ReactRootView rv = new ReactRootView(rc);
         rv.startReactApplication(rim, component, null);
@@ -138,6 +153,44 @@ final class SheetWindow {
         }
     }
 
+    private static int keyboardRoom = 0;
+
+    /** How much of the sheet the on-screen keyboard covers now, in pixels (0 if it is down). */
+    static int keyboardHeight(View v) {
+        int h = 0;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsets wi = v.getRootWindowInsets();
+            if (wi != null && wi.isVisible(WindowInsets.Type.ime())) h = wi.getInsets(WindowInsets.Type.ime()).bottom;
+        }
+        if (h == 0) {
+            try {
+                InputMethodManager imm = (InputMethodManager) v.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+                Object r = InputMethodManager.class.getMethod("getInputMethodWindowVisibleHeight").invoke(imm);
+                if (r instanceof Integer) h = (Integer) r;
+            } catch (Throwable ignored) {
+                // not offered on this system: the insets above are all there is
+            }
+        }
+        return Math.max(0, h);
+    }
+
+    /** Shrink the sheet's content to end above the keyboard, or grow it back. UI thread. */
+    static void fitKeyboard() {
+        FrameLayout f = frame;
+        if (f == null) return;
+        int h = keyboardHeight(f);
+        if (h == keyboardRoom) return;
+        keyboardRoom = h;
+        f.setPadding(0, 0, 0, h);
+        Log.i(TAG, "sheet: room for the keyboard " + h);
+    }
+
+    /** The keyboard takes a moment to slide up or down: look again shortly after a touch. */
+    static void fitKeyboardSoon() {
+        ui.postDelayed(SheetWindow::fitKeyboard, 250);
+        ui.postDelayed(SheetWindow::fitKeyboard, 700);
+    }
+
     /** Take the sheet down. Must run on the UI thread. */
     static void hide(Context ctx) {
         if (frame == null) return;
@@ -155,6 +208,7 @@ final class SheetWindow {
         frame = null;
         root = null;
         params = null;
+        keyboardRoom = 0;
         ui.removeCallbacks(nap);
         ui.postDelayed(nap, NAP_DELAY_MS);
         Log.i(TAG, "sheet: hidden");
