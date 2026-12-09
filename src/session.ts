@@ -14,10 +14,11 @@ type State = {
   live: string | null; // the answer so far while one is arriving
   running: Running | null;
   making: string | null; // what is being made right now ("Writing page 2 of 3…")
+  reading: string | null; // what the AI is looking up ("Reading Work note, page 2 of 5…")
   notice: {text: string; open?: string} | null; // a message above the question box, maybe with a file to open
 };
 
-const state: State = {chat: null, waiting: [], origin: null, prompt: '', live: null, running: null, making: null, notice: null};
+const state: State = {chat: null, waiting: [], origin: null, prompt: '', live: null, running: null, making: null, reading: null, notice: null};
 const watchers = new Set<() => void>();
 
 export function current(): Readonly<State> {

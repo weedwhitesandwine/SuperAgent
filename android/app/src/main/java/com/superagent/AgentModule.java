@@ -374,6 +374,74 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
         return f.delete() || !f.exists();
     }
 
+    /** Pen ink on the page back on (the plugin starting: nothing may have left it off). */
+    @ReactMethod
+    public void penInkOn(Promise p) {
+        PenGuard.release(true);
+        p.resolve(true);
+    }
+
+    /** A folder's entries with whether each is a folder and when it last changed. */
+    @ReactMethod
+    public void listDir(String path, Promise p) {
+        WritableArray a = Arguments.createArray();
+        File[] fs = new File(path).listFiles();
+        if (fs != null) for (File f : fs) {
+            WritableMap m = Arguments.createMap();
+            m.putString("name", f.getName());
+            m.putBoolean("dir", f.isDirectory());
+            m.putDouble("modified", f.lastModified());
+            a.pushMap(m);
+        }
+        p.resolve(a);
+    }
+
+    /**
+     * Bring a picture's long edge down to `maxSide` in place, on white, so many
+     * pages can go with one question without filling it.
+     */
+    @ReactMethod
+    public void shrink(String path, double maxSide, Promise p) {
+        new Thread(() -> {
+            try {
+                android.graphics.Bitmap src = android.graphics.BitmapFactory.decodeFile(path);
+                if (src == null) {
+                    p.reject("shrink", "The picture could not be read.");
+                    return;
+                }
+                float k = Math.min(1f, (float) maxSide / Math.max(src.getWidth(), src.getHeight()));
+                int w = Math.max(1, Math.round(src.getWidth() * k));
+                int h = Math.max(1, Math.round(src.getHeight() * k));
+                android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas cv = new android.graphics.Canvas(out);
+                cv.drawColor(android.graphics.Color.WHITE);
+                cv.drawBitmap(android.graphics.Bitmap.createScaledBitmap(src, w, h, true), 0, 0, new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+                try (FileOutputStream o = new FileOutputStream(path)) {
+                    out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+                }
+                src.recycle();
+                out.recycle();
+                p.resolve(true);
+            } catch (Throwable t) {
+                p.reject("shrink", t.getMessage());
+            }
+        }, "agent-shrink").start();
+    }
+
+    /** Bytes a file takes, or a folder with everything in it. */
+    @ReactMethod
+    public void size(String path, Promise p) {
+        p.resolve((double) bytes(new File(path)));
+    }
+
+    private static long bytes(File f) {
+        File[] kids = f.listFiles();
+        if (kids == null) return f.isFile() ? f.length() : 0;
+        long n = 0;
+        for (File k : kids) n += bytes(k);
+        return n;
+    }
+
     @ReactMethod
     public void list(String path, Promise p) {
         WritableArray a = Arguments.createArray();
@@ -406,30 +474,6 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
         }
     }
 
-    // ---- the pen pad ----------------------------------------------------------
-
-    @ReactMethod
-    public void padClear(Promise p) {
-        UiThreadUtil.runOnUiThread(() -> {
-            InkPad pad = InkPad.shown;
-            if (pad != null) pad.clear();
-            p.resolve(true);
-        });
-    }
-
-    /** Save the pad's writing as a PNG; resolves false when nothing is written. */
-    @ReactMethod
-    public void padSave(String path, Promise p) {
-        UiThreadUtil.runOnUiThread(() -> {
-            InkPad pad = InkPad.shown;
-            try {
-                p.resolve(pad != null && pad.save(path));
-            } catch (Exception e) {
-                p.reject("pad", e.getMessage());
-            }
-        });
-    }
-
     // ---- measuring text for typed notebooks -------------------------------------
 
     /**
@@ -454,45 +498,6 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
             out.pushInt(Math.max(1, lay.getLineCount()));
         }
         p.resolve(out);
-    }
-
-    /**
-     * Where the writing on a page ends: the lowest row of a picture of the page
-     * (drawn without its template) that has any ink, as a share of the
-     * picture's height (0 when the page is empty). Lets "Put on page" place its
-     * text below what is already written.
-     */
-    @ReactMethod
-    public void inkBottom(String path, Promise p) {
-        new Thread(() -> {
-            try {
-                android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(path);
-                if (b == null) {
-                    p.reject("ink", "The page picture could not be read.");
-                    return;
-                }
-                int w = b.getWidth(), h = b.getHeight();
-                int[] row = new int[w];
-                int bottom = -1;
-                for (int y = h - 1; y >= 0 && bottom < 0; y--) {
-                    b.getPixels(row, 0, w, 0, y, w, 1);
-                    for (int x = 0; x < w; x += 2) {
-                        int c = row[x];
-                        int a = c >>> 24;
-                        if (a < 60) continue;
-                        int lum = ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255);
-                        if (lum < 600) {
-                            bottom = y;
-                            break;
-                        }
-                    }
-                }
-                b.recycle();
-                p.resolve(bottom < 0 ? 0.0 : (bottom + 1) / (double) h);
-            } catch (Throwable t) {
-                p.reject("ink", t.getMessage());
-            }
-        }, "agent-ink").start();
     }
 
     // ---- templates ------------------------------------------------------------

@@ -198,3 +198,15 @@ const s = StyleSheet.create({
   tableLine: {borderTopWidth: 1, borderTopColor: '#000'},
   cell: {flex: 1, paddingHorizontal: 8, paddingVertical: 5},
 });
+
+/** The AI marks a translation it writes as <translation>…</translation>: the marks are never shown. */
+export function unmarked(text: string): string {
+  return text.replace(/[ \t]*<\/?translation>[ \t]*\n?/g, '');
+}
+
+/** Just the translation(s) the AI marked in an answer, or '' when it marked none. */
+export function translationIn(text: string): string {
+  const found: string[] = [];
+  for (const m of text.matchAll(/<translation>([\s\S]*?)<\/translation>/g)) if (m[1].trim()) found.push(m[1].trim());
+  return found.join('\n\n');
+}

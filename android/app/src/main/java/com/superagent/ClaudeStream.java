@@ -254,16 +254,27 @@ final class ClaudeStream implements Services.Job {
         for (int i = 0; i < msgs.length(); i++) {
             JSONArray parts = msgs.getJSONObject(i).optJSONArray("content");
             if (parts == null) continue;
-            for (int j = 0; j < parts.length(); j++) {
-                JSONObject part = parts.getJSONObject(j);
-                if (!"image".equals(part.optString("type"))) continue;
-                JSONObject src = part.optJSONObject("source");
-                if (src == null) continue;
-                String data = src.optString("data");
-                if (!data.startsWith("file:")) continue;
-                src.put("media_type", "image/jpeg");
-                src.put("data", jpegBase64(data.substring(5)));
+            inlineParts(parts);
+        }
+    }
+
+    /** One level of content parts; a tool result's own content (pages the AI looked up) too. */
+    private static void inlineParts(JSONArray parts) throws Exception {
+        for (int j = 0; j < parts.length(); j++) {
+            JSONObject part = parts.optJSONObject(j);
+            if (part == null) continue;
+            if ("tool_result".equals(part.optString("type"))) {
+                JSONArray inner = part.optJSONArray("content");
+                if (inner != null) inlineParts(inner);
+                continue;
             }
+            if (!"image".equals(part.optString("type"))) continue;
+            JSONObject src = part.optJSONObject("source");
+            if (src == null) continue;
+            String data = src.optString("data");
+            if (!data.startsWith("file:")) continue;
+            src.put("media_type", "image/jpeg");
+            src.put("data", jpegBase64(data.substring(5)));
         }
     }
 

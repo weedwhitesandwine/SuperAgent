@@ -1,8 +1,9 @@
 // Settings: AI services and their keys, which model answers and which makes
 // things, how the panel sits, quick questions and a note about you.
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {STANDARD_STARTERS} from './ai';
+import {bookTextSize, flushBookText} from './library';
 import {Agent} from './native';
 import {CLAUDE_MODELS, Choice, firstChoice, modelName, service, ServiceId, SERVICES, usableModels} from './services';
 import {update} from './session';
@@ -35,6 +36,15 @@ export function SettingsView({
   // Messages show in the panel: the tablet's pop-up messages appear behind it.
   const [msg, setMsg] = useState('');
   const say = (t: string) => setMsg(t);
+  const [bookBytes, setBookBytes] = useState<number | null>(null);
+  useEffect(() => {
+    bookTextSize().then(setBookBytes);
+  }, []);
+  const clearBooks = async () => {
+    await flushBookText();
+    setBookBytes(await bookTextSize());
+    say('Saved book text cleared.');
+  };
   const starters = settings.starters ?? STANDARD_STARTERS;
 
   const change = async (c: Partial<Settings>) => {
@@ -295,6 +305,11 @@ export function SettingsView({
         style={[s.input, {fontSize: z.body, padding: z.pad * 0.6, minHeight: z.body * 5, textAlignVertical: 'top'}]}
       />
       <Button label="Save" onPress={() => change({aboutMe: about})} z={z} disabled={about === settings.aboutMe} style={[s.left, {marginTop: 10}]} />
+
+      {h(`Saved book text: ${bookBytes === null ? '…' : bookBytes < 1024 ? (bookBytes ? `${bookBytes} bytes` : 'none') : bookBytes < 1048576 ? `${Math.round(bookBytes / 1024)} KB` : `${(bookBytes / 1048576).toFixed(1)} MB`}`)}
+      {p('To answer questions about a whole PDF or book, the AI reads its text once and keeps it while the book stays open. It is deleted when you open SuperAgent on a different file, or when the tablet restarts. It stays on this Supernote and never syncs.')}
+      {p('Clearing it now is safe: nothing of yours is lost. The next question about a whole book just takes longer while its text is read again.')}
+      <Button label="Clear now" onPress={clearBooks} z={z} disabled={!bookBytes} style={s.left} />
 
       {h('Chats')}
       <Button label={sure ? 'Tap again to delete every chat' : 'Delete all chats'} onPress={clearChats} z={z} style={s.left} />

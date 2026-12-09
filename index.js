@@ -15,6 +15,7 @@ import App from './App';
 import {name as appName} from './app.json';
 import {lassoAttachment, pageAttachment, selectionAttachment, whereAmI} from './src/context';
 import {Agent} from './src/native';
+import {flushBookText} from './src/library';
 import {keepStarter} from './src/notebook';
 import Sheet from './src/Sheet';
 import {current, sameConversation, update} from './src/session';
@@ -28,6 +29,11 @@ AppRegistry.registerComponent(appName, () => App);
 AppRegistry.registerComponent('SuperAgentSheet', () => Sheet);
 
 PluginManager.init();
+
+// The plugin loads when the tablet starts: no book is open yet, so no saved book text is needed.
+flushBookText();
+// Ink on the page is switched off while the pen is over the panel; make sure it's on after a restart.
+Agent.penInkOn().catch(() => undefined);
 
 const icon = Image.resolveAssetSource(require('./assets/icon.png')).uri;
 PluginManager.registerButton(1, ['NOTE', 'DOC'], {id: TOOLBAR, name: 'SuperAgent', icon, showType: 0});
@@ -74,6 +80,8 @@ async function pressed(id) {
     const path = (res && res.result) || '';
     const here = await whereAmI(path.toLowerCase().endsWith('.note') ? 'NOTE' : 'DOC');
     if (!sameConversation(here) && !current().running) update({chat: null, notice: null});
+    // Saved text of a book that is no longer open goes now (the plugin can't see a book close).
+    if (!current().running) flushBookText(here.file);
 
     let waiting = [];
     if (id === TOOLBAR) waiting = [await pageAttachment(here)];

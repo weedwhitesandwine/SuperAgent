@@ -29,11 +29,14 @@ interface AgentNative {
   /** Clear the tablet's system log (in memory and its saved copies) and an answer left on the clipboard. */
   clearTraces(): Promise<{memory: boolean; files: number; clipboard: boolean}>;
   exists(path: string): Promise<boolean>;
+  /** Switch the tablet's pen ink on the page back on. */
+  penInkOn(): Promise<boolean>;
+  listDir(path: string): Promise<Array<{name: string; dir: boolean; modified: number}>>;
+  /** Bring a picture's long edge down to maxSide, in place. */
+  shrink(path: string, maxSide: number): Promise<boolean>;
+  /** Bytes in a file, or in a folder and everything in it. */
+  size(path: string): Promise<number>;
   copyFile(from: string, to: string): Promise<boolean>;
-  padClear(): Promise<boolean>;
-  padSave(path: string): Promise<boolean>;
-  /** The lowest inked row of a page picture, as a share of its height (0 = empty). */
-  inkBottom(path: string): Promise<number>;
   measure(items: Array<{text: string; size: number; bold: boolean; width: number}>): Promise<number[]>;
   drawTemplate(design: string, width: number, height: number, path: string): Promise<boolean>;
 }

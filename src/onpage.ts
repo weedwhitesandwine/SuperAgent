@@ -1,7 +1,7 @@
 // Writing an answer onto the note as a typed text box.
 import {PluginCommAPI, PluginFileAPI, PluginNoteAPI} from 'sn-plugin-lib';
 import {Agent} from './native';
-import {Attachment, stamp, workDir} from './store';
+import {Attachment} from './store';
 
 // Sizes for a Manta page (1920 px wide); other tablets scale them to their width.
 const FONT = 44;
@@ -21,18 +21,36 @@ function unwrap<T>(res: any): T {
   return res as T;
 }
 
-/** How far down the page the writing (ink and text boxes) goes, in page pixels; 0 when the page is empty. */
-async function writingEnds(path: string, page: number, height: number): Promise<number> {
-  const tmp = (await workDir()) + `ink-${stamp()}.png`;
+/**
+ * How far down the page the writing goes (strokes, text boxes, headings,
+ * pictures), in page pixels; 0 when nothing is written. Read from the page's
+ * own elements: a page picture also shows the template (dots, lines), which
+ * would make every page look full.
+ */
+async function writingEnds(path: string, page: number): Promise<number> {
+  await PluginNoteAPI.saveCurrentNote().catch(() => undefined);
+  const els: any[] = [];
+  let bottom = 0;
   try {
-    await PluginNoteAPI.saveCurrentNote().catch(() => undefined);
-    // Type 0 draws the page without its template, so only the writing shows.
-    unwrap(await PluginFileAPI.generateNotePng({notePath: path, page, times: 1, pngPath: tmp, type: 0}));
-    const share = await Agent.inkBottom(tmp);
-    return Math.round(share * height);
+    const got = unwrap<any[]>(await PluginFileAPI.getElements(page, path));
+    if (Array.isArray(got)) els.push(...got);
+    for (const e of els) {
+      if (e?.type === 0 && e.stroke?.points) {
+        const n = await e.stroke.points.size();
+        const pts: Array<{y: number}> = n ? await e.stroke.points.getRange(0, n) : [];
+        for (const pt of pts) if (pt && pt.y > bottom) bottom = pt.y;
+      } else if (e?.textBox?.textRect) bottom = Math.max(bottom, e.textBox.textRect.bottom ?? 0);
+      else if (e?.title) bottom = Math.max(bottom, (e.title.Y ?? 0) + (e.title.height ?? 0));
+      else if (e?.picture?.rect) bottom = Math.max(bottom, e.picture.rect.bottom ?? 0);
+    }
   } finally {
-    await Agent.remove(tmp).catch(() => undefined);
+    for (const e of els) {
+      try {
+        e?.recycle ? e.recycle() : PluginCommAPI.recycleElement(e?.uuid);
+      } catch {}
+    }
   }
+  return Math.round(bottom);
 }
 
 /** Height of a text box holding `text` at `font` size in a box `width` px wide. */
@@ -70,7 +88,7 @@ export async function putOnPage(text: string, near?: Attachment): Promise<string
     if (near?.rect && room(near.rect.bottom + GAP * k) >= Math.min(height, size.height / 4)) {
       top = Math.round(near.rect.bottom + GAP * k);
     } else {
-      const ends = await writingEnds(path, page, size.height);
+      const ends = await writingEnds(path, page);
       top = ends > 0 ? Math.max(Math.round(TOP * k), Math.round(ends + GAP * k)) : Math.round(TOP * k);
       if (room(top) < Math.min(height, size.height / 4)) {
         return 'There isn’t room below the writing on this page. Turn to a blank page (or add one), then tap Put on page again.';

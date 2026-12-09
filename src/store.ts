@@ -139,7 +139,22 @@ export type Attachment = {
 export type Turn =
   | {role: 'user'; text: string; attached: Attachment[]; at: number}
   | {role: 'assistant'; blocks: any[]; text: string; model: string; at: number; note?: string}
-  | {role: 'tool'; results: any[]; made: Made[]; at: number};
+  | {role: 'tool'; results: any[]; made: Made[]; looked?: string[]; at: number};
+
+/** Every picture file a turn keeps: what was attached to a question, and pages the AI looked up. */
+export function turnPictures(t: Turn): string[] {
+  if (t.role === 'user') return t.attached.flatMap(a => (a.picture ? [a.picture] : []));
+  if (t.role !== 'tool') return [];
+  const out: string[] = [];
+  for (const r of t.results) {
+    if (!Array.isArray(r?.content)) continue;
+    for (const part of r.content) {
+      const data = part?.type === 'image' ? part.source?.data : null;
+      if (typeof data === 'string' && data.startsWith('file:')) out.push(data.slice(5));
+    }
+  }
+  return out;
+}
 
 /** Something the AI made on the tablet, shown in the chat with a way to open it. */
 export type Made = {kind: 'notebook' | 'template'; title: string; path: string; failed?: string};
@@ -200,7 +215,7 @@ export async function listChats(): Promise<ChatSummary[]> {
  */
 async function prunePictures(kept: Chat[]): Promise<void> {
   const used = new Set<string>();
-  for (const c of kept) for (const t of c.turns) if (t.role === 'user') for (const a of t.attached) if (a.picture) used.add(a.picture);
+  for (const c of kept) for (const t of c.turns) for (const p of turnPictures(t)) used.add(p);
   const dir = await picturesDir();
   const dayAgo = Date.now() - 24 * 3600 * 1000;
   for (const n of await Agent.list(dir)) {
@@ -212,7 +227,7 @@ async function prunePictures(kept: Chat[]): Promise<void> {
 }
 
 export async function deleteChat(c: Chat): Promise<void> {
-  for (const t of c.turns) if (t.role === 'user') for (const a of t.attached) if (a.picture) await Agent.remove(a.picture);
+  for (const t of c.turns) for (const p of turnPictures(t)) await Agent.remove(p);
   await Agent.remove((await chatsDir()) + c.id + '.json');
 }
 

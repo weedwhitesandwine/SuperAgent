@@ -16,6 +16,6 @@ public class AgentPackage implements ReactPackage {
 
     @Override
     public List<ViewManager> createViewManagers(ReactApplicationContext context) {
-        return Collections.singletonList(new InkPadManager());
+        return Collections.emptyList();
     }
 }

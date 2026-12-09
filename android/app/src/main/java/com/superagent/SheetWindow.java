@@ -86,6 +86,7 @@ final class SheetWindow {
             public boolean dispatchTouchEvent(MotionEvent e) {
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_OUTSIDE) {
+                    PenGuard.release(false); // the pen is on the page: it must ink there
                     // A tap on the page comes with its place; a tap on the keyboard
                     // (another app's window) comes with none, as 0,0. A tap on the
                     // page puts the keyboard away and hands the focus back; a tap on
@@ -99,9 +100,26 @@ final class SheetWindow {
                     setFocused(true);
                     fitKeyboardSoon();
                 }
+                // Writing or scrolling on the panel must not ink the page underneath.
+                // A panel that has closed still gets the pen's last events: they mustn't count.
+                if (frame == this) {
+                    if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) PenGuard.penLeft();
+                    else PenGuard.penOver();
+                }
                 boolean r = super.dispatchTouchEvent(e);
                 if (a == MotionEvent.ACTION_UP) keyboardForTapSoon(e.getRawX(), e.getRawY());
                 return r;
+            }
+
+            @Override
+            public boolean dispatchGenericMotionEvent(MotionEvent e) {
+                // The pen hovering over the panel, before it touches: ink off in time.
+                int a = e.getActionMasked();
+                if (frame != this) {
+                    // closed: the pen hovering where it was must not switch ink off
+                } else if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) PenGuard.penOver();
+                else if (a == MotionEvent.ACTION_HOVER_EXIT) PenGuard.penLeft();
+                return super.dispatchGenericMotionEvent(e);
             }
         };
         // The tablet doesn't resize a floating window for the keyboard, so the
@@ -269,6 +287,7 @@ final class SheetWindow {
         root = null;
         params = null;
         keyboardRoom = 0;
+        PenGuard.release(false);
         ui.removeCallbacks(nap);
         ui.postDelayed(nap, NAP_DELAY_MS);
         Log.i(TAG, "sheet: hidden");

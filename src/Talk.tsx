@@ -1,28 +1,25 @@
 // The conversation: questions, answers as they arrive, what the AI made, and
-// the box (or pen pad) to ask in.
+// the box to ask in.
 import React, {useEffect, useRef, useState} from 'react';
-import {Image, requireNativeComponent, ScrollView, StyleSheet, Text, TextInput, View, ViewStyle} from 'react-native';
+import {Image, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {STANDARD_STARTERS} from './ai';
 import {service} from './services';
 import {pageAttachment, whereNow} from './context';
 import {giveBackFocus, retry, saveAsNotebook, send, stopAnswer} from './conversation';
 import {notebookOnTemplate} from './maker';
-import {Markdown, plain} from './markdown';
+import {Markdown, plain, translationIn, unmarked} from './markdown';
 import {awake, Agent} from './native';
 import {hasStarter, openFile} from './notebook';
 import {putOnPage} from './onpage';
 import {current, update} from './session';
-import {Attachment, Made, picturesDir, Settings, stamp, Turn} from './store';
+import {Attachment, Made, Settings, Turn} from './store';
 import {Button, Chip, Sizes, ui} from './ui';
-
-const InkPad = requireNativeComponent<{style?: ViewStyle}>('AgentInkPad');
 
 export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boolean; settings: Settings; openSettings: () => void}) {
   const st = current();
   const who = service(settings.model.service).short;
   const chat = st.chat;
   const [draft, setDraft] = useState(st.prompt);
-  const [pen, setPen] = useState(false);
   const scroller = useRef<ScrollView>(null);
   const [needStarter, setNeedStarter] = useState(false);
   useEffect(() => {
@@ -36,23 +33,11 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
   }, [st.prompt]);
 
   const turns = chat?.turns ?? [];
-  const busy = !!st.running || !!st.making;
+  const busy = !!st.running || !!st.making || !!st.reading;
   const starters = settings.starters ?? STANDARD_STARTERS;
 
   const go = async (q: string) => {
     if (busy) return;
-    if (pen) {
-      const path = (await picturesDir()) + `writing-${stamp()}.png`;
-      const wrote = await Agent.padSave(path);
-      if (!wrote && !q.trim()) {
-        update({notice: {text: 'Write your question on the pad first.'}});
-        return;
-      }
-      await Agent.padClear();
-      setDraft('');
-      send(q.trim(), wrote ? [{kind: 'writing', label: 'Your writing', picture: path}] : []);
-      return;
-    }
     if (!q.trim() && st.waiting.length === 0) return;
     setDraft('');
     send(q.trim());
@@ -115,15 +100,15 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
         )}
         {busy && (
           <View style={{marginTop: z.pad}}>
-            <Text style={[s.who, {fontSize: z.small * 0.85}]}>{st.making ? 'MAKING' : `${who.toUpperCase()} · WRITING…`}</Text>
-            {st.making ? (
-              <Text style={{fontSize: z.body, color: '#000'}}>{st.making}</Text>
+            <Text style={[s.who, {fontSize: z.small * 0.85}]}>{st.reading ? `${who.toUpperCase()} · LOOKING` : st.making ? 'MAKING' : `${who.toUpperCase()} · WRITING…`}</Text>
+            {st.reading || st.making ? (
+              <Text style={{fontSize: z.body, color: '#000'}}>{st.reading || st.making}</Text>
             ) : st.live ? (
-              <Markdown text={st.live} size={z.body} />
+              <Markdown text={unmarked(st.live).replace(/<\/?[a-z]*$/, '')} size={z.body} />
             ) : (
               <Text style={{fontSize: z.body, color: '#000'}}>…</Text>
             )}
-            {st.running ? <Button label="Stop" onPress={stopAnswer} z={z} style={{alignSelf: 'flex-start', marginTop: z.pad * 0.6}} /> : null}
+            {st.running || st.reading ? <Button label="Stop" onPress={stopAnswer} z={z} style={{alignSelf: 'flex-start', marginTop: z.pad * 0.6}} /> : null}
           </View>
         )}
       </ScrollView>
@@ -141,26 +126,18 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
             <Chip key={i} label={a.label} z={z} on onRemove={() => unattach(a)} />
           ))}
           {!st.waiting.some(a => a.kind === 'page') && st.origin && <Chip label="+ This page" z={z} onPress={addPage} />}
-          <Chip label={pen ? '⌨ Type instead' : '✍ Write instead'} z={z} onPress={() => setPen(!pen)} />
-          {pen && <Chip label="Clear pad" z={z} onPress={() => Agent.padClear()} />}
         </View>
         <View style={s.askRow}>
-          {pen ? (
-            <View style={[s.pad, {height: z.body * 9}]}>
-              <InkPad style={s.fill} />
-            </View>
-          ) : (
-            <TextInput
-              onFocus={() => Agent.fitKeyboard()}
-              onBlur={() => Agent.fitKeyboard()}
-              value={draft}
-              onChangeText={setDraft}
-              placeholder={turns.length ? 'Ask a follow-up' : `Ask ${who}`}
-              placeholderTextColor="#555"
-              multiline
-              style={[s.input, {fontSize: z.body, minHeight: z.body * 2.6, maxHeight: z.body * 8, padding: z.pad * 0.6}]}
-            />
-          )}
+          <TextInput
+            onFocus={() => Agent.fitKeyboard()}
+            onBlur={() => Agent.fitKeyboard()}
+            value={draft}
+            onChangeText={setDraft}
+            placeholder={turns.length ? 'Ask a follow-up' : `Ask ${who}`}
+            placeholderTextColor="#555"
+            multiline
+            style={[s.input, {fontSize: z.body, minHeight: z.body * 2.6, maxHeight: z.body * 8, padding: z.pad * 0.6}]}
+          />
           <Button label="Ask" onPress={() => go(draft)} z={z} solid disabled={busy || !hasKey} style={{marginLeft: 12, minWidth: z.body * 4}} />
         </View>
       </View>
@@ -192,32 +169,40 @@ function TurnView({t, z, last, canPut, near}: {t: Turn; z: Sizes; last: boolean;
   if (t.role === 'tool') {
     return (
       <View>
+        {(t.looked ?? []).map((l, i) => (
+          <Text key={`l${i}`} style={{fontSize: z.small * 0.9, fontStyle: 'italic', color: '#000', marginTop: 6}}>
+            ↳ {l}
+          </Text>
+        ))}
         {t.made.map((m, i) => (
           <MadeCard key={i} m={m} z={z} />
         ))}
       </View>
     );
   }
+  const shown = unmarked(t.text);
+  const translation = translationIn(t.text);
   const copy = async () => {
-    await Agent.copy(plain(t.text));
+    await Agent.copy(plain(shown));
     update({notice: {text: 'Copied. Paste it into a text box or any app.'}});
   };
-  const put = async () => {
+  const put = async (what: string) => {
     await giveBackFocus();
     update({notice: {text: 'Putting it on the page…'}});
-    const problem = await putOnPage(plain(t.text), near);
+    const problem = await putOnPage(plain(what), near);
     update({notice: {text: problem ?? 'Added to the page, below the writing. Lasso it to move it.'}});
   };
   if (!t.text && !t.note && t.blocks.length) return null; // a reply that only asked to make something
   return (
     <View style={{marginTop: z.pad}}>
       <Text style={[s.who, {fontSize: z.small * 0.85}]}>{t.model ? t.model.toUpperCase() : 'ANSWER'}</Text>
-      {t.text ? <Markdown text={t.text} size={z.body} /> : null}
+      {t.text ? <Markdown text={shown} size={z.body} /> : null}
       {t.note ? <Text style={{fontSize: z.small, fontStyle: 'italic', color: '#000', marginTop: 8}}>{t.note}</Text> : null}
       <View style={[ui.wrap, {marginTop: z.pad * 0.6}]}>
         {t.text ? <Chip label="Copy" z={z} onPress={copy} /> : null}
-        {t.text && canPut ? <Chip label="Put on page" z={z} onPress={put} /> : null}
-        {t.text ? <Chip label="Save as notebook" z={z} onPress={() => saveAsNotebook(t.text)} /> : null}
+        {translation && canPut ? <Chip label="Put translation on page" z={z} onPress={() => put(translation)} /> : null}
+        {t.text && canPut ? <Chip label={translation ? 'Put whole answer on page' : 'Put on page'} z={z} onPress={() => put(shown)} /> : null}
+        {t.text ? <Chip label="Save as notebook" z={z} onPress={() => saveAsNotebook(shown)} /> : null}
         {last && t.blocks.length === 0 ? <Chip label="Try again" z={z} onPress={retry} /> : null}
       </View>
     </View>
@@ -271,6 +256,5 @@ const s = StyleSheet.create({
   footer: {borderTopWidth: 2, borderTopColor: '#000', backgroundColor: '#fff'},
   notice: {flexDirection: 'row', alignItems: 'center', borderWidth: 2, borderColor: '#000', borderRadius: 12},
   askRow: {flexDirection: 'row', alignItems: 'flex-end'},
-  pad: {flex: 1, borderWidth: 2, borderColor: '#000', borderRadius: 12, overflow: 'hidden'},
   input: {flex: 1, borderWidth: 2, borderColor: '#000', borderRadius: 12, color: '#000', textAlignVertical: 'top'},
 });

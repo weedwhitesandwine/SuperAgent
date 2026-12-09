@@ -3,13 +3,14 @@
 import {chatRequest, STANDARD_STARTERS, stream, titleFor} from './ai';
 import {speaker} from './services';
 import {pageAttachment, whereNow} from './context';
+import {LOOKUP_NAMES, MAX_LOOKUPS, runLookup} from './library';
 import {runTool} from './maker';
 import {Agent, awake} from './native';
 import {makeNotebook} from './notebook';
 import {current, update} from './session';
 import {Attachment, Chat, loadSettings, Made, saveChat, stamp} from './store';
 
-const MAX_ROUNDS = 4; // answer → make → answer → make … at most this many requests per question
+const MAX_ROUNDS = MAX_LOOKUPS + 6; // answer → look up / make → answer … at most this many requests per question
 
 async function startChat(question: string, attached: Attachment[]): Promise<Chat> {
   const s = await loadSettings();
@@ -51,7 +52,7 @@ function answer(chat: Chat): Promise<void> {
       if (last?.role === 'assistant' && last.blocks.some(x => x?.type === 'tool_use')) last.blocks = [];
       chat.turns.push({role: 'assistant', blocks: [], text: '', model: '', at: Date.now(), note: `Something went wrong: ${e?.message ?? e}`});
     } finally {
-      update({chat, running: null, live: null, making: null});
+      update({chat, running: null, live: null, making: null, reading: null});
       await saveChat(chat).catch(() => {});
     }
   });
@@ -60,8 +61,10 @@ function answer(chat: Chat): Promise<void> {
 async function rounds(chat: Chat): Promise<void> {
   const s = await loadSettings();
   const model = speaker(s.model);
+  let lookups = 0;
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const run = stream(chatRequest(chat, s), sofar => update({live: sofar}));
+    const last = round === MAX_ROUNDS - 1;
+    const run = stream(chatRequest(chat, s, last || lookups >= MAX_LOOKUPS), sofar => update({live: sofar}));
     update({running: run, live: '', making: null});
     const res = await run.done;
     const partial = current().live ?? '';
@@ -80,14 +83,36 @@ async function rounds(chat: Chat): Promise<void> {
     update({chat, live: null});
     const results: any[] = [];
     const made: Made[] = [];
+    const looked: string[] = [];
+    const stopped = () => cancelled;
     for (const call of calls) {
-      const r = cancelled
-        ? {result: {type: 'tool_result', tool_use_id: call.id, content: 'Stopped by the user before this was made.', is_error: true}}
-        : await runTool(call, chat, s, m => update({making: m}));
+      if (cancelled) {
+        results.push({type: 'tool_result', tool_use_id: call.id, content: 'Stopped by the user.', is_error: true});
+        continue;
+      }
+      if (LOOKUP_NAMES.has(call.name)) {
+        if (lookups >= MAX_LOOKUPS) {
+          results.push({type: 'tool_result', tool_use_id: call.id, content: 'No more lookups for this question: answer with what you have found.', is_error: true});
+          continue;
+        }
+        lookups++;
+        update({reading: 'Looking…'});
+        try {
+          const r = await runLookup(call, stopped, m => update({reading: m}));
+          results.push({type: 'tool_result', tool_use_id: call.id, content: r.content, ...(r.isError ? {is_error: true} : {})});
+          looked.push(r.looked);
+        } catch {
+          results.push({type: 'tool_result', tool_use_id: call.id, content: 'Stopped by the user.', is_error: true});
+        } finally {
+          update({reading: null});
+        }
+        continue;
+      }
+      const r = await runTool(call, chat, s, m => update({making: m}));
       results.push(r.result);
       if (r.made) made.push(r.made);
     }
-    chat.turns.push({role: 'tool', results, made, at: Date.now()});
+    chat.turns.push({role: 'tool', results, made, looked, at: Date.now()});
     await saveChat(chat);
     if (cancelled) break;
   }

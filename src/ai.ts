@@ -5,6 +5,7 @@
 // service they are converted to the chat-completions format on the way out, and
 // the Java side converts the answer back.
 import {EmitterSubscription} from 'react-native';
+import {LOOKUP_GUIDE, LOOKUP_TOOLS} from './library';
 import {onDone, onFail, onText, Agent} from './native';
 import {Choice, service, ServiceId} from './services';
 import {Attachment, Chat, Settings, stamp, Turn} from './store';
@@ -62,6 +63,8 @@ function systemText(s: Settings, c: Choice): string {
     'Pictures you are shown are the page on screen (often handwriting, sometimes a document page) or a question the person wrote by hand. Read handwriting carefully; if a word is unclear, give your best reading and say it is uncertain rather than guessing silently.',
     'Your answer is read on a black-and-white e-ink screen about half the tablet wide. Keep answers as short as the question allows. Use plain Markdown: short paragraphs, headings, lists and bold. Avoid tables wider than three columns, emoji and images.',
     'You can make typed notebooks and page templates on the tablet with your tools, but only when the person asks for a notebook or a template. Write everything else (essays, summaries, letters, plans) in your answer. After making something, say in a sentence what you made.',
+    'When you translate something, put the translation itself between <translation> and </translation> tags, each on its own line: only the translated text, exactly as it should appear on the page (no reading aids, notes or labels inside). Everything else in your answer stays outside the tags. Use the tags only for translations. They are hidden from the person, who can then put just the translation on the page.',
+    LOOKUP_GUIDE,
   ];
   if (s.aboutMe.trim()) parts.push(`About the person you are helping, in their words:\n${s.aboutMe.trim()}`);
   return parts.join('\n\n');
@@ -80,6 +83,7 @@ function userContent(t: Extract<Turn, {role: 'user'}>): any[] {
       writing = a;
       continue;
     }
+    if (a.kind === 'page' && a.file) out.push({type: 'text', text: `On screen: page ${(a.page ?? 0) + 1} of ${a.file.replace('/storage/emulated/0/', '')}`});
     if (a.picture) out.push(picture(a.picture));
     if (a.text) {
       const tag = a.kind === 'selection' ? 'selected_text' : a.kind === 'lasso' ? 'lassoed_text' : 'page_text';
@@ -151,7 +155,7 @@ function claudeBase(model: string, thorough: boolean): any {
 
 type ChatMsg = {role: 'system' | 'user' | 'assistant' | 'tool'; content: any; tool_calls?: any[]; tool_call_id?: string; name?: string};
 
-const OPENAI_TOOLS = TOOLS.map(t => ({type: 'function', function: {name: t.name, description: t.description, parameters: t.input_schema}}));
+const OPENAI_TOOLS = [...TOOLS, ...LOOKUP_TOOLS].map(t => ({type: 'function', function: {name: t.name, description: t.description, parameters: t.input_schema}}));
 
 /** Some services accept only short letters-and-digits ids for tool calls; make a steady one from any id. */
 function shortId(id: string): string {
@@ -212,10 +216,21 @@ function completionMessages(system: string, turns: Turn[], withTools: boolean): 
       if (!text.trim() && !calls.length) continue;
       add(out, calls.length ? {role: 'assistant', content: text, tool_calls: calls} : {role: 'assistant', content: text});
     } else if (withTools) {
+      // A tool's answer can only be text here: pages looked up as pictures follow
+      // the tool answers as one message of their own.
+      const pictures: any[] = [];
       for (const r of t.results) {
-        const content = typeof r.content === 'string' ? r.content : JSON.stringify(r.content);
+        let content: string;
+        if (typeof r.content === 'string') content = r.content;
+        else {
+          const parts: any[] = Array.isArray(r.content) ? r.content : [];
+          content = parts.filter(p => p?.type === 'text').map(p => p.text).join('\n');
+          for (const p of parts) if (p?.type === 'image') pictures.push({type: 'image_url', image_url: {url: p.source.data}});
+          if (parts.some(p => p?.type === 'image')) content += '\n(The page pictures follow in the next message.)';
+        }
         out.push({role: 'tool', tool_call_id: shortId(r.tool_use_id), name: names[r.tool_use_id] ?? '', content});
       }
+      if (pictures.length) out.push({role: 'user', content: [{type: 'text', text: 'The page pictures from the lookups above, in order:'}, ...pictures]});
     }
   }
   return out;
@@ -223,17 +238,18 @@ function completionMessages(system: string, turns: Turn[], withTools: boolean): 
 
 // ---- requests ---------------------------------------------------------------------
 
-export function chatRequest(chat: Chat, s: Settings): Request {
+/** `noMoreLookups`: the lookups for this question are used up, so the AI must answer now. */
+export function chatRequest(chat: Chat, s: Settings, noMoreLookups = false): Request {
   const c = s.model;
   const system = systemText(s, c);
   if (c.service === 'anthropic') {
-    return {service: c.service, base: '', body: {...claudeBase(c.model, s.thorough), system, tools: TOOLS, messages: chatMessages(chat)}};
+    const body: any = {...claudeBase(c.model, s.thorough), system, tools: [...TOOLS, ...LOOKUP_TOOLS], messages: chatMessages(chat)};
+    if (noMoreLookups) body.tool_choice = {type: 'none'};
+    return {service: c.service, base: '', body};
   }
-  return {
-    service: c.service,
-    base: s.customBase,
-    body: {model: c.model, stream: true, messages: completionMessages(system, chat.turns, true), tools: OPENAI_TOOLS},
-  };
+  const body: any = {model: c.model, stream: true, messages: completionMessages(system, chat.turns, true), tools: OPENAI_TOOLS};
+  if (noMoreLookups) body.tool_choice = 'none';
+  return {service: c.service, base: s.customBase, body};
 }
 
 /** For the model that makes things: the chat as plain questions and answers, plus the job. */
