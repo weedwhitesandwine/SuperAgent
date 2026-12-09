@@ -624,73 +624,24 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
     private static final String CLIP_LABEL = "SuperAgent answer";
 
     /**
-     * Clear what the tablet keeps of what was asked, beyond the plugin's own
-     * chats: its running system log in memory (which records words written
-     * with the handwriting keyboard and text that apps read from pages), the
-     * copies of that log the tablet saves in its Logs folder, and an answer
-     * this plugin left on the clipboard. Resolves {memory, files, clipboard}.
+     * Take an answer this plugin copied off the clipboard (and nothing else
+     * there). Resolves whether one was taken. The tablet's system log is never
+     * touched: it belongs to the tablet and every app on it.
      */
     @ReactMethod
-    public void clearTraces(boolean withLog, Promise p) {
-        new Thread(() -> {
-            WritableMap out = Arguments.createMap();
-            boolean memory = false;
-            int files = 0;
-            // The system log is the tablet's, not the plugin's: other apps and
-            // support rely on it. It is cleared only when the user asks for
-            // exactly that (Settings → Clear the tablet's log, confirmed).
-            if (withLog) {
-                try {
-                    Process pr = Runtime.getRuntime().exec(new String[]{"logcat", "-b", "all", "-c"});
-                    memory = pr.waitFor() == 0;
-                } catch (Throwable t) {
-                    android.util.Log.w("SuperAgent", "clearing the log in memory", t);
-                }
-                File logs = new File(android.os.Environment.getExternalStorageDirectory(), "Logs");
-                files += clearLogFiles(logs, 0);
+    public void clearClipboard(Promise p) {
+        boolean clip = false;
+        try {
+            ClipboardManager cb = (ClipboardManager) getReactApplicationContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            android.content.ClipDescription d = cb.getPrimaryClipDescription();
+            if (d != null && CLIP_LABEL.contentEquals(d.getLabel() == null ? "" : d.getLabel()) && android.os.Build.VERSION.SDK_INT >= 28) {
+                cb.clearPrimaryClip();
+                clip = true;
             }
-            out.putBoolean("memory", memory);
-            out.putInt("files", files);
-            boolean clip = false;
-            try {
-                ClipboardManager cb = (ClipboardManager) getReactApplicationContext().getSystemService(Context.CLIPBOARD_SERVICE);
-                android.content.ClipDescription d = cb.getPrimaryClipDescription();
-                if (d != null && CLIP_LABEL.contentEquals(d.getLabel() == null ? "" : d.getLabel()) && android.os.Build.VERSION.SDK_INT >= 28) {
-                    cb.clearPrimaryClip();
-                    clip = true;
-                }
-            } catch (Throwable t) {
-                android.util.Log.w("SuperAgent", "clearing the clipboard", t);
-            }
-            out.putBoolean("clipboard", clip);
-            p.resolve(out);
-        }, "agent-traces").start();
-    }
-
-    /** Empty the log being written, and delete older ones (log_android.txt.01 …), in the Logs folder. */
-    private static int clearLogFiles(File dir, int depth) {
-        File[] kids = dir.listFiles();
-        if (kids == null || depth > 3) return 0;
-        int n = 0;
-        for (File k : kids) {
-            if (k.isDirectory()) {
-                n += clearLogFiles(k, depth + 1);
-                continue;
-            }
-            String name = k.getName();
-            if (!name.startsWith("log_android")) continue;
-            try {
-                if (name.equals("log_android.txt")) {
-                    new FileOutputStream(k, false).close(); // still being written: empty it
-                    n++;
-                } else if (k.delete()) {
-                    n++;
-                }
-            } catch (Throwable t) {
-                android.util.Log.w("SuperAgent", "clearing " + k, t);
-            }
+        } catch (Throwable t) {
+            Log.w("SuperAgent", "clearing the clipboard", t);
         }
-        return n;
+        p.resolve(clip);
     }
 
     @ReactMethod

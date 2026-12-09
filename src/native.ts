@@ -26,11 +26,8 @@ interface AgentNative {
   remove(path: string): Promise<boolean>;
   list(path: string): Promise<string[]>;
   copy(text: string): Promise<boolean>;
-  /**
-   * Take an answer this plugin copied off the clipboard; with `withLog`, also clear
-   * the tablet's whole system log (in memory and its saved copies). Only on the user's explicit request.
-   */
-  clearTraces(withLog: boolean): Promise<{memory: boolean; files: number; clipboard: boolean}>;
+  /** Take an answer this plugin copied off the clipboard; true if one was there. */
+  clearClipboard(): Promise<boolean>;
   exists(path: string): Promise<boolean>;
   /** Switch the tablet's pen ink on the page back on. */
   penInkOn(): Promise<boolean>;
