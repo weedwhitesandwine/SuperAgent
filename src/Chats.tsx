@@ -1,10 +1,10 @@
 // Earlier conversations: open one to carry on, or delete it.
 import React, {useEffect, useState} from 'react';
-import {ScrollView, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
+import {ScrollView, StyleSheet, TouchableOpacity, View} from 'react-native';
 import {Choice, fromSpeaker} from './services';
 import {update} from './session';
 import {Chat, ChatSummary, deleteChat, listChats, loadChat} from './store';
-import {Chip, Sizes} from './ui';
+import {Chip, Lines, Sizes} from './ui';
 
 function when(t: number): string {
   const d = new Date(t);
@@ -55,28 +55,28 @@ export function Chats({z, back, resume}: {z: Sizes; back: () => void; resume: (c
 
   return (
     <ScrollView contentContainerStyle={{padding: z.pad}}>
-      <Text style={{fontSize: z.title, fontWeight: 'bold', color: '#000', marginBottom: z.pad}}>Chats</Text>
+      <Lines style={{fontSize: z.title, fontWeight: 'bold', color: '#000', marginBottom: z.pad}}>Chats</Lines>
       {items === null ? (
-        <Text style={{fontSize: z.body, color: '#000'}}>…</Text>
+        <Lines style={{fontSize: z.body, color: '#000'}}>…</Lines>
       ) : items.length === 0 ? (
-        <Text style={{fontSize: z.body, color: '#000'}}>No chats yet.</Text>
+        <Lines style={{fontSize: z.body, color: '#000'}}>No chats yet.</Lines>
       ) : (
         items.map(c => (
           <View key={c.id} style={[s.row, {paddingVertical: z.pad * 0.7}]}>
             <TouchableOpacity style={s.grow} onPress={() => open(c.id)} activeOpacity={0.6}>
-              <Text style={{fontSize: z.body, fontWeight: 'bold', color: '#000'}} numberOfLines={2}>
+              <Lines style={{fontSize: z.body, fontWeight: 'bold', color: '#000'}} numberOfLines={2}>
                 {c.title}
-              </Text>
-              <Text style={{fontSize: z.small, color: '#000', marginTop: 4}} numberOfLines={1}>
+              </Lines>
+              <Lines style={{fontSize: z.small, color: '#000', marginTop: 4}} numberOfLines={1}>
                 {when(c.updated)}
                 {c.file ? ` · ${fileName(c.file)}` : ''}
-              </Text>
+              </Lines>
             </TouchableOpacity>
             <Chip label="Delete" z={z} onPress={() => remove(c.id)} />
           </View>
         ))
       )}
-      <Text style={{fontSize: z.small, color: '#000', marginTop: z.pad}}>The 30 most recent chats are kept, on this Supernote only.</Text>
+      <Lines style={{fontSize: z.small, color: '#000', marginTop: z.pad}}>The 30 most recent chats are kept, on this Supernote only.</Lines>
     </ScrollView>
   );
 }

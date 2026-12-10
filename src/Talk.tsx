@@ -1,11 +1,11 @@
 // The conversation: questions, answers as they arrive, what the AI made, and
 // the box to ask in.
 import React, {useEffect, useRef, useState} from 'react';
-import {Image, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {Image, ScrollView, StyleSheet, TextInput, View} from 'react-native';
 import {STANDARD_STARTERS} from './ai';
-import {service} from './services';
+import {service, spentLabel} from './services';
 import {pageAttachment, whereNow} from './context';
-import {giveBackFocus, retry, saveAsNotebook, send, stopAnswer} from './conversation';
+import {chatSpent, giveBackFocus, retry, saveAsNotebook, send, stopAnswer} from './conversation';
 import {notebookOnTemplate} from './maker';
 import {Markdown, plain, translationIn, unmarked} from './markdown';
 import {awake, Agent} from './native';
@@ -13,7 +13,7 @@ import {hasStarter, openFile} from './notebook';
 import {putOnPage} from './onpage';
 import {current, update} from './session';
 import {Attachment, Made, Settings, Turn} from './store';
-import {Button, Chip, Sizes, ui} from './ui';
+import {Button, Chip, Lines, Sizes, ui} from './ui';
 
 export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boolean; settings: Settings; openSettings: () => void}) {
   const st = current();
@@ -29,12 +29,15 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
 
   // A lasso or selection button pressed while the panel is open fills the box.
   useEffect(() => {
-    if (st.prompt) setDraft(st.prompt);
+    if (!st.prompt) return;
+    setDraft(st.prompt);
+    update({prompt: ''}); // taken: the same question can be put in the box again later
   }, [st.prompt]);
 
   const turns = chat?.turns ?? [];
   const busy = !!st.running || !!st.making || !!st.reading;
   const starters = settings.starters ?? STANDARD_STARTERS;
+  const total = chatSpent(chat);
 
   const go = async (q: string) => {
     if (busy) return;
@@ -66,27 +69,27 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
         keyboardShouldPersistTaps="handled">
         {!hasKey ? (
           <View style={[s.card, {padding: z.pad}]}>
-            <Text style={{fontSize: z.body, fontWeight: 'bold', color: '#000'}}>
+            <Lines style={{fontSize: z.body, fontWeight: 'bold', color: '#000'}}>
               {settings.model.model ? `Add your ${who} API key to start` : `Choose a ${who} model to start`}
-            </Text>
-            <Text style={{fontSize: z.small, color: '#000', marginTop: 8, marginBottom: z.pad}}>
+            </Lines>
+            <Lines style={{fontSize: z.small, color: '#000', marginTop: 8, marginBottom: z.pad}}>
               {settings.model.model
                 ? 'SuperAgent talks to Claude or Mistral with your own key, straight from this Supernote. Settings explains how to add one.'
                 : `In Settings, under “Answers come from”, pick one of ${who}’s models or type its name.`}
-            </Text>
+            </Lines>
             <Button label="Open Settings" onPress={openSettings} z={z} solid />
           </View>
         ) : turns.length === 0 && !busy ? (
           <View>
-            <Text style={{fontSize: z.title, fontWeight: 'bold', color: '#000'}}>What would you like to know?</Text>
-            <Text style={{fontSize: z.small, color: '#000', marginTop: 8, marginBottom: z.pad}}>
-              {who} sees what's in the chips below the conversation. Ask anything, or start with one of these:
-            </Text>
+            <Lines style={{fontSize: z.title, fontWeight: 'bold', color: '#000'}}>What would you like to know?</Lines>
+            <Lines style={{fontSize: z.small, color: '#000', marginTop: 8, marginBottom: z.pad}}>
+              {who} is shown what's listed just above the question box, such as Page 1 (tap its ✕ to leave it out). Ask anything, or start with one of these:
+            </Lines>
             {needStarter ? (
               <View style={[s.card, {padding: z.pad * 0.6, marginBottom: z.pad}]}>
-                <Text style={{fontSize: z.small, color: '#000'}}>
+                <Lines style={{fontSize: z.small, color: '#000'}}>
                   First time? Open SuperAgent once inside any notebook (tap its button there). After that it can also make notebooks while you read PDFs and books.
-                </Text>
+                </Lines>
               </View>
             ) : null}
             <View style={ui.wrap}>
@@ -98,15 +101,18 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
         ) : (
           turns.map((t, i) => <TurnView key={i} t={t} z={z} last={i === turns.length - 1} canPut={(st.origin?.app ?? chat?.app) === 'NOTE'} near={lassoBefore(turns, i)} />)
         )}
+        {!busy && turns.length > 0 && total ? (
+          <Lines style={{fontSize: z.small * 0.9, color: '#000', marginTop: z.pad}}>This chat so far: {spentLabel(total)}</Lines>
+        ) : null}
         {busy && (
           <View style={{marginTop: z.pad}}>
-            <Text style={[s.who, {fontSize: z.small * 0.85}]}>{st.reading ? `${who.toUpperCase()} · LOOKING` : st.making ? 'MAKING' : `${who.toUpperCase()} · WRITING…`}</Text>
+            <Lines style={[s.who, {fontSize: z.small * 0.85}]}>{st.reading ? `${who.toUpperCase()} · LOOKING` : st.making ? 'MAKING' : `${who.toUpperCase()} · WRITING…`}</Lines>
             {st.reading || st.making ? (
-              <Text style={{fontSize: z.body, color: '#000'}}>{st.reading || st.making}</Text>
+              <Lines style={{fontSize: z.body, color: '#000'}}>{st.reading || st.making}</Lines>
             ) : st.live ? (
               <Markdown text={unmarked(st.live).replace(/<\/?[a-z]*$/, '')} size={z.body} />
             ) : (
-              <Text style={{fontSize: z.body, color: '#000'}}>…</Text>
+              <Lines style={{fontSize: z.body, color: '#000'}}>…</Lines>
             )}
             {st.running || st.reading ? <Button label="Stop" onPress={stopAnswer} z={z} style={{alignSelf: 'flex-start', marginTop: z.pad * 0.6}} /> : null}
           </View>
@@ -116,7 +122,9 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
       <View style={[s.footer, {padding: z.pad * 0.75}]}>
         {st.notice && (
           <View style={[s.notice, {padding: z.pad * 0.5, marginBottom: z.pad * 0.5}]}>
-            <Text style={{flex: 1, fontSize: z.small, color: '#000'}}>{st.notice.text}</Text>
+            <View style={ui.grow}>
+              <Lines style={{fontSize: z.small, color: '#000'}}>{st.notice.text}</Lines>
+            </View>
             {st.notice.open ? <Chip label="Open" z={z} onPress={() => openFile(st.notice!.open!)} /> : null}
             <Chip label="✕" z={z} onPress={() => update({notice: null})} />
           </View>
@@ -160,9 +168,14 @@ function TurnView({t, z, last, canPut, near}: {t: Turn; z: Sizes; last: boolean;
     const others = t.attached.filter(a => a.kind !== 'writing');
     return (
       <View style={[s.question, {padding: z.pad * 0.7, marginTop: z.pad}]}>
-        {others.length > 0 && <Text style={{fontSize: z.small * 0.9, color: '#000', marginBottom: 4}}>with {others.map(a => a.label).join(' · ')}</Text>}
+        {others.length > 0 && <Lines style={{fontSize: z.small * 0.9, color: '#000', marginBottom: 4}}>with {others.map(a => a.label).join(' · ')}</Lines>}
         {writing?.picture ? <Image source={{uri: 'file://' + writing.picture}} style={s.writing} resizeMode="contain" fadeDuration={0} /> : null}
-        {t.text || !writing ? <Text style={{fontSize: z.body, color: '#000'}}>{t.text || 'What do you make of this?'}</Text> : null}
+        {t.text || !writing ? <Lines style={{fontSize: z.body, color: '#000'}}>{t.text || 'What do you make of this?'}</Lines> : null}
+        {t.text ? (
+          <View style={[ui.wrap, {marginTop: z.pad * 0.4, marginBottom: -10}]}>
+            <Chip label="Reuse question" z={z} onPress={() => update({prompt: t.text})} />
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -170,9 +183,9 @@ function TurnView({t, z, last, canPut, near}: {t: Turn; z: Sizes; last: boolean;
     return (
       <View>
         {(t.looked ?? []).map((l, i) => (
-          <Text key={`l${i}`} style={{fontSize: z.small * 0.9, fontStyle: 'italic', color: '#000', marginTop: 6}}>
+          <Lines key={`l${i}`} style={{fontSize: z.small * 0.9, fontStyle: 'italic', color: '#000', marginTop: 6}}>
             ↳ {l}
-          </Text>
+          </Lines>
         ))}
         {t.made.map((m, i) => (
           <MadeCard key={i} m={m} z={z} />
@@ -195,9 +208,10 @@ function TurnView({t, z, last, canPut, near}: {t: Turn; z: Sizes; last: boolean;
   if (!t.text && !t.note && t.blocks.length) return null; // a reply that only asked to make something
   return (
     <View style={{marginTop: z.pad}}>
-      <Text style={[s.who, {fontSize: z.small * 0.85}]}>{t.model ? t.model.toUpperCase() : 'ANSWER'}</Text>
+      <Lines style={[s.who, {fontSize: z.small * 0.85}]}>{t.model ? t.model.toUpperCase() : 'ANSWER'}</Lines>
       {t.text ? <Markdown text={shown} size={z.body} /> : null}
-      {t.note ? <Text style={{fontSize: z.small, fontStyle: 'italic', color: '#000', marginTop: 8}}>{t.note}</Text> : null}
+      {t.note ? <Lines style={{fontSize: z.small, fontStyle: 'italic', color: '#000', marginTop: 8}}>{t.note}</Lines> : null}
+      {t.spent ? <Lines style={{fontSize: z.small * 0.9, color: '#000', marginTop: 6}}>{spentLabel(t.spent)}</Lines> : null}
       <View style={[ui.wrap, {marginTop: z.pad * 0.6}]}>
         {t.text ? <Chip label="Copy" z={z} onPress={copy} /> : null}
         {translation && canPut ? <Chip label="Put translation on page" z={z} onPress={() => put(translation)} /> : null}
@@ -222,21 +236,21 @@ function MadeCard({m, z}: {m: Made; z: Sizes}) {
   const what = m.kind === 'template' ? 'TEMPLATE' : 'NOTEBOOK';
   return (
     <View style={[s.card, {padding: z.pad * 0.7, marginTop: z.pad}]}>
-      <Text style={[s.who, {fontSize: z.small * 0.85}]}>{m.failed ? `${what} NOT MADE` : `${what} MADE`}</Text>
-      <Text style={{fontSize: z.body, fontWeight: 'bold', color: '#000'}}>{m.title}</Text>
+      <Lines style={[s.who, {fontSize: z.small * 0.85}]}>{m.failed ? `${what} NOT MADE` : `${what} MADE`}</Lines>
+      <Lines style={{fontSize: z.body, fontWeight: 'bold', color: '#000'}}>{m.title}</Lines>
       {m.failed ? (
-        <Text style={{fontSize: z.small, color: '#000', marginTop: 6}}>{m.failed}</Text>
+        <Lines style={{fontSize: z.small, color: '#000', marginTop: 6}}>{m.failed}</Lines>
       ) : m.kind === 'template' ? (
         <>
           <Image source={{uri: 'file://' + m.path}} style={s.thumb} resizeMode="contain" fadeDuration={0} />
-          <Text style={{fontSize: z.small, color: '#000', marginTop: 6}}>Listed under New notebook → Templates → Customization.</Text>
+          <Lines style={{fontSize: z.small, color: '#000', marginTop: 6}}>Listed under New notebook → Templates → Customization.</Lines>
           <View style={[ui.wrap, {marginTop: 10}]}>
             <Chip label="New notebook with it" z={z} onPress={onTemplate} />
           </View>
         </>
       ) : (
         <>
-          <Text style={{fontSize: z.small, color: '#000', marginTop: 6}}>Saved in INBOX.</Text>
+          <Lines style={{fontSize: z.small, color: '#000', marginTop: 6}}>Saved in INBOX.</Lines>
           <View style={[ui.wrap, {marginTop: 10}]}>
             <Chip label="Open" z={z} onPress={() => openFile(m.path)} />
           </View>

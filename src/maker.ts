@@ -1,7 +1,7 @@
 // Carrying out what the AI asks to make: a typed notebook or a page template.
 // The chat model only writes a brief; the "making" model (Settings) does the work.
 import {makerRequest, stream} from './ai';
-import {service} from './services';
+import {addSpent, service, Spent, spentOn} from './services';
 import {freePath, makeNotebook, pageSize, safeName, TEMPLATES, writeNotebook} from './notebook';
 import {Agent} from './native';
 import {Chat, Made, Settings} from './store';
@@ -62,10 +62,14 @@ const TEMPLATE_SCHEMA = {
   },
 };
 
+/** What the making model has used for the tool call being carried out. */
+let bill: Spent | undefined;
+
 async function compose(chat: Chat, s: Settings, system: string, job: string, format?: {schema: object}): Promise<string> {
   const run = stream(makerRequest(s, system, chat, job, format));
   update({running: run}); // so Stop reaches it too
   const res = await run.done;
+  if (res.ok) bill = addSpent(bill, spentOn(s.maker, res.usage));
   if (!res.ok) throw Object.assign(new Error(res.message), {stopped: !!res.stopped});
   if (res.stop === 'refusal') throw new Error(`${service(s.maker.service).short} declined to make this.`);
   if (!res.text.trim()) throw new Error('Nothing came back to make it from.');
@@ -124,7 +128,8 @@ export async function notebookOnTemplate(made: Made): Promise<string> {
 }
 
 /** Run one tool call from the AI; returns what goes back to it and what was made. */
-export async function runTool(block: any, chat: Chat, s: Settings, progress: (m: string) => void): Promise<{result: any; made?: Made}> {
+export async function runTool(block: any, chat: Chat, s: Settings, progress: (m: string) => void): Promise<{result: any; made?: Made; spent?: Spent}> {
+  bill = undefined;
   const reply = (content: string, isError = false) => ({type: 'tool_result', tool_use_id: block.id, content, ...(isError ? {is_error: true} : {})});
   const input = block.input ?? {};
   const title = typeof input.title === 'string' ? input.title.trim() : '';
@@ -135,19 +140,20 @@ export async function runTool(block: any, chat: Chat, s: Settings, progress: (m:
   try {
     if (block.name === 'make_notebook') {
       const made = await makeNotebookFromBrief(chat, s, title, brief, progress);
-      return {result: reply(`Made the notebook "${made.title}" in INBOX.`), made};
+      return {result: reply(`Made the notebook "${made.title}" in INBOX.`), made, spent: bill};
     }
     if (block.name === 'make_template') {
       const made = await makeTemplateFromBrief(chat, s, title, brief, progress);
       return {
         result: reply(`Saved the template "${made.title}". It is listed under New notebook → Templates → Customization.`),
         made,
+        spent: bill,
       };
     }
     return {result: reply(`There is no tool called ${block.name}.`, true)};
   } catch (e: any) {
     const why = e?.message ?? String(e);
     const kind = block.name === 'make_template' ? 'template' : 'notebook';
-    return {result: reply(`Making it failed: ${why}`, true), made: {kind, title, path: '', failed: why}};
+    return {result: reply(`Making it failed: ${why}`, true), made: {kind, title, path: '', failed: why}, spent: bill};
   }
 }

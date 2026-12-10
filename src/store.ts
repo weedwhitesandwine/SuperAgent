@@ -1,7 +1,7 @@
 // Settings and chats, kept as JSON in the plugin's own folder on the tablet.
 import {PluginManager} from 'sn-plugin-lib';
 import {Agent} from './native';
-import {Choice, DEFAULT_CHAT, DEFAULT_MAKER, SERVICES, ServiceId} from './services';
+import {Choice, DEFAULT_CHAT, DEFAULT_MAKER, SERVICES, ServiceId, Spent} from './services';
 
 // ---- where things live ------------------------------------------------------
 
@@ -91,14 +91,25 @@ export type Settings = {
   maker: Choice; // makes notebooks and templates
   models: Partial<Record<ServiceId, string[]>>; // each service's usable models, as last read
   starters: Array<{label: string; ask: string}> | null; // null = the standard ones
-  thorough: boolean; // false = quick answers
+  thorough: boolean; // false = quick answers (kept for settings saved before `effort`)
+  effort?: 'low' | 'medium' | 'high'; // how long Claude thinks: quick, balanced, thorough
+  lookElsewhere: boolean; // the AI may open other notebooks and look through folders
+  glossary: string; // the person's own words, to help read their handwriting
   side: 'left' | 'right';
   share: number; // part of the screen width the panel takes
-  large: boolean; // bigger text
+  large: boolean; // large text, as older versions saved it
+  textSize?: TextSize; // when unset: large if `large`, else small
   aboutMe: string;
 };
 
-const DEFAULTS: Settings = {model: DEFAULT_CHAT, maker: DEFAULT_MAKER, models: {}, starters: null, thorough: false, side: 'right', share: 0.5, large: false, aboutMe: ''};
+export type TextSize = 'small' | 'medium' | 'large';
+
+/** The text size in use. */
+export function textSizeOf(s: Settings): TextSize {
+  return s.textSize ?? (s.large ? 'large' : 'small');
+}
+
+const DEFAULTS: Settings = {model: DEFAULT_CHAT, maker: DEFAULT_MAKER, models: {}, starters: null, thorough: false, side: 'right', share: 0.5, large: false, aboutMe: '', lookElsewhere: true, glossary: ''};
 
 let settings: Settings | null = null;
 
@@ -143,8 +154,8 @@ export type Attachment = {
 
 export type Turn =
   | {role: 'user'; text: string; attached: Attachment[]; at: number}
-  | {role: 'assistant'; blocks: any[]; text: string; model: string; at: number; note?: string}
-  | {role: 'tool'; results: any[]; made: Made[]; looked?: string[]; at: number};
+  | {role: 'assistant'; blocks: any[]; text: string; model: string; at: number; note?: string; spent?: Spent}
+  | {role: 'tool'; results: any[]; made: Made[]; looked?: string[]; at: number; spent?: Spent}; // spent: what making things cost
 
 /** Every picture file a turn keeps: what was attached to a question, and pages the AI looked up. */
 export function turnPictures(t: Turn): string[] {

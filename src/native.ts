@@ -26,6 +26,8 @@ interface AgentNative {
   remove(path: string): Promise<boolean>;
   list(path: string): Promise<string[]>;
   copy(text: string): Promise<boolean>;
+  /** The text on the clipboard now, or '' (for pasting a key). */
+  clipboardText(): Promise<string>;
   /** Take an answer this plugin copied off the clipboard; true if one was there. */
   clearClipboard(): Promise<boolean>;
   exists(path: string): Promise<boolean>;

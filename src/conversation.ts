@@ -1,9 +1,9 @@
 // One question and its answer (with anything the AI makes along the way), run
 // outside React so it still finishes and is saved if the panel is closed.
 import {chatRequest, STANDARD_STARTERS, stream, titleFor} from './ai';
-import {speaker} from './services';
+import {addSpent, Spent, speaker, spentOn} from './services';
 import {pageAttachment, whereNow} from './context';
-import {LOOKUP_NAMES, MAX_LOOKUPS, runLookup} from './library';
+import {ELSEWHERE, LOOKUP_NAMES, MAX_LOOKUPS, runLookup} from './library';
 import {runTool} from './maker';
 import {Agent, awake} from './native';
 import {makeNotebook} from './notebook';
@@ -77,13 +77,14 @@ async function rounds(chat: Chat): Promise<void> {
     if (res.stop === 'refusal') note = 'The AI declined to answer this.';
     else if (res.stop === 'max_tokens') note = 'The answer was cut short.';
     // Keep the original blocks (the API needs them back), but show only the text.
-    chat.turns.push({role: 'assistant', blocks: res.stop === 'max_tokens' && calls.length ? [] : clean(res.blocks), text: res.text, model, at: Date.now(), note});
+    chat.turns.push({role: 'assistant', blocks: res.stop === 'max_tokens' && calls.length ? [] : clean(res.blocks), text: res.text, model, at: Date.now(), note, spent: spentOn(s.model, res.usage)});
     if (res.stop !== 'tool_use' || !calls.length) break;
 
     update({chat, live: null});
     const results: any[] = [];
     const made: Made[] = [];
     const looked: string[] = [];
+    let spent: Spent | undefined; // what the making model used
     const stopped = () => cancelled;
     for (const call of calls) {
       if (cancelled) {
@@ -91,6 +92,10 @@ async function rounds(chat: Chat): Promise<void> {
         continue;
       }
       if (LOOKUP_NAMES.has(call.name)) {
+        if (ELSEWHERE.has(call.name) && !s.lookElsewhere) {
+          results.push({type: 'tool_result', tool_use_id: call.id, content: 'Looking in other notebooks and folders is switched off in Settings.', is_error: true});
+          continue;
+        }
         if (lookups >= MAX_LOOKUPS) {
           results.push({type: 'tool_result', tool_use_id: call.id, content: 'No more lookups for this question: answer with what you have found.', is_error: true});
           continue;
@@ -111,8 +116,9 @@ async function rounds(chat: Chat): Promise<void> {
       const r = await runTool(call, chat, s, m => update({making: m}));
       results.push(r.result);
       if (r.made) made.push(r.made);
+      spent = addSpent(spent, r.spent);
     }
-    chat.turns.push({role: 'tool', results, made, looked, at: Date.now()});
+    chat.turns.push({role: 'tool', results, made, looked, at: Date.now(), spent});
     await saveChat(chat);
     if (cancelled) break;
   }
@@ -194,6 +200,13 @@ export async function retry(): Promise<void> {
   if (last?.role === 'assistant' && last.blocks.length === 0) chat.turns.pop();
   update({chat});
   await answer(chat);
+}
+
+/** What the whole chat has cost so far, or undefined if nothing was counted. */
+export function chatSpent(chat: Chat | null): Spent | undefined {
+  let total: Spent | undefined;
+  for (const t of chat?.turns ?? []) if (t.role !== 'user') total = addSpent(total, t.spent);
+  return total;
 }
 
 export function stopAnswer(): void {

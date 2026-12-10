@@ -642,6 +642,25 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
         p.resolve(clip);
     }
 
+    /** The text on the clipboard, or "" if there is none or the tablet won't say. Never fails. */
+    @ReactMethod
+    public void clipboardText(Promise p) {
+        UiThreadUtil.runOnUiThread(() -> {
+            String text = "";
+            try {
+                ClipboardManager cb = (ClipboardManager) getReactApplicationContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                ClipData clip = cb.getPrimaryClip();
+                if (clip != null && clip.getItemCount() > 0) {
+                    CharSequence t = clip.getItemAt(0).coerceToText(getReactApplicationContext());
+                    if (t != null) text = t.toString();
+                }
+            } catch (Throwable t) {
+                Log.w("SuperAgent", "reading the clipboard", t);
+            }
+            p.resolve(text);
+        });
+    }
+
     @ReactMethod
     public void copy(String text, Promise p) {
         UiThreadUtil.runOnUiThread(() -> {

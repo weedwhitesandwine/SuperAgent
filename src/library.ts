@@ -82,13 +82,31 @@ export const LOOKUP_TOOLS = [
 
 export const LOOKUP_NAMES = new Set(LOOKUP_TOOLS.map(t => t.name));
 
-export const LOOKUP_GUIDE = [
+/** The lookups that reach beyond what is open on screen; Settings can switch them off. */
+export const ELSEWHERE = new Set(['find_files', 'list_folder', 'read_notebook']);
+
+/** The lookups to offer: all of them, or only those for the open PDF or book. */
+export function lookupTools(elsewhere: boolean) {
+  return elsewhere ? LOOKUP_TOOLS : LOOKUP_TOOLS.filter(t => !ELSEWHERE.has(t.name));
+}
+
+const LOOKUP_GUIDE = [
   'Besides what you are shown, you can look things up on the tablet:',
   '- find_files and list_folder find notebooks and documents by name; read_notebook reads the pages of any notebook.',
   '- search_document searches the whole of the PDF or book open on screen (for "what else does this book say about…"), and read_document reads its pages.',
   'You can read notebooks anywhere, but only the PDF or book that is open: for another one, say which and ask them to open it. Scanned PDFs (pages that are only pictures) have no text to search.',
   `Look things up only when the question reaches beyond what you've been shown, and keep it to what the question needs (at most ${MAX_LOOKUPS} lookups a question). Search works on words: try several ways of saying something. When you use what you found, say where it is (notebook and page, or the page of the book).`,
 ].join('\n');
+
+const OPEN_ONLY_GUIDE = [
+  'Besides what you are shown, you can look things up in the PDF or book open on screen: search_document searches the whole of it (for "what else does this book say about…"), and read_document reads its pages. Scanned PDFs (pages that are only pictures) have no text to search.',
+  'The person has switched off looking in their other notebooks and folders: you cannot open them. If a question needs one, say so, and that Settings has the switch.',
+  `Look things up only when the question reaches beyond what you've been shown (at most ${MAX_LOOKUPS} lookups a question). Search works on words: try several ways of saying something. When you use what you found, say which page it is on.`,
+].join('\n');
+
+export function lookupGuide(elsewhere: boolean): string {
+  return elsewhere ? LOOKUP_GUIDE : OPEN_ONLY_GUIDE;
+}
 
 // ---- small helpers ------------------------------------------------------------
 

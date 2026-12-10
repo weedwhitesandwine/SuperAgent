@@ -1,14 +1,14 @@
 // Settings: AI services and their keys, which model answers and which makes
 // things, how the panel sits, quick questions and a note about you.
 import React, {useEffect, useState} from 'react';
-import {ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
-import {STANDARD_STARTERS} from './ai';
+import {ScrollView, StyleSheet, TextInput, View} from 'react-native';
+import {effortOf, STANDARD_STARTERS} from './ai';
 import {bookTextSize, flushBookText} from './library';
 import {Agent} from './native';
 import {CLAUDE_MODELS, Choice, firstChoice, modelName, service, ServiceId, SERVICES, usableModels} from './services';
 import {update} from './session';
-import {deleteAllChats, KEY_FILE, loadSettings, saveSettings, Settings} from './store';
-import {Button, Chip, Choice as Pick, Sizes, ui} from './ui';
+import {deleteAllChats, KEY_FILE, loadSettings, saveSettings, Settings, textSizeOf} from './store';
+import {Button, Chip, Choice as Pick, Lines, Sizes, ui} from './ui';
 
 const SHOWN = 14; // models listed at once; a filter finds the rest
 
@@ -28,6 +28,7 @@ export function SettingsView({
   const [open, setOpen] = useState<ServiceId | null>(null);
   const [typed, setTyped] = useState('');
   const [about, setAbout] = useState(settings.aboutMe);
+  const [words, setWords] = useState(settings.glossary);
   const [sure, setSure] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newAsk, setNewAsk] = useState('');
@@ -103,6 +104,12 @@ export function SettingsView({
     }
   };
 
+  const paste = async () => {
+    const t = (await Agent.clipboardText().catch(() => '')).trim();
+    if (t) setTyped(t);
+    else say('Nothing to paste: copy the key first.');
+  };
+
   const forget = async (id: ServiceId) => {
     await Agent.forgetKey(id);
     const k = {...keys};
@@ -132,8 +139,8 @@ export function SettingsView({
   };
 
 
-  const h = (t: string) => <Text style={[s.head, {fontSize: z.body, marginTop: z.pad * 1.4, marginBottom: z.pad * 0.5}]}>{t}</Text>;
-  const p = (t: string) => <Text style={{fontSize: z.small, color: '#000', marginBottom: z.pad * 0.5}}>{t}</Text>;
+  const h = (t: string) => <Lines style={[s.head, {fontSize: z.body, marginTop: z.pad * 1.4, marginBottom: z.pad * 0.5}]}>{t}</Lines>;
+  const p = (t: string) => <Lines style={{fontSize: z.small, color: '#000', marginBottom: z.pad * 0.5}}>{t}</Lines>;
 
   const serviceRow = (sv: (typeof SERVICES)[number]) => {
     const hint = keys[sv.id];
@@ -142,8 +149,8 @@ export function SettingsView({
       <View key={sv.id} style={[s.service, {paddingVertical: z.pad * 0.5}]}>
         <View style={s.rowTight}>
           <View style={{flex: 1}}>
-            <Text style={{fontSize: z.body, fontWeight: 'bold', color: '#000'}}>{sv.name}</Text>
-            <Text style={{fontSize: z.small, color: '#000'}}>{hint ? `Key ending ${hint} saved` : 'No key'}</Text>
+            <Lines style={{fontSize: z.body, fontWeight: 'bold', color: '#000'}}>{sv.name}</Lines>
+            <Lines style={{fontSize: z.small, color: '#000'}}>{hint ? `Key ending ${hint} saved` : 'No key'}</Lines>
           </View>
           <Chip
             label={isOpen ? 'Close' : hint ? 'Change' : 'Add key'}
@@ -172,6 +179,7 @@ export function SettingsView({
                     secureTextEntry
                     style={[s.input, {fontSize: z.body, padding: z.pad * 0.6}]}
                   />
+                  <Button label="Paste" onPress={paste} z={z} style={{marginLeft: 12}} />
                   <Button label="Save" onPress={() => store(sv.id)} z={z} solid disabled={typed.trim().length < 20} style={{marginLeft: 12}} />
                 </View>
                 {p('No way to paste? Put the key alone in a text file at MyStyle/Plugins/SuperAgent/key.txt (by cable or a sync folder), then:')}
@@ -187,7 +195,7 @@ export function SettingsView({
   return (
     <View style={{flex: 1}}>
     <ScrollView style={{flex: 1}} contentContainerStyle={{padding: z.pad, paddingBottom: z.pad * 3}} keyboardShouldPersistTaps="handled">
-      <Text style={{fontSize: z.title, fontWeight: 'bold', color: '#000'}}>Settings</Text>
+      <Lines style={{fontSize: z.title, fontWeight: 'bold', color: '#000'}}>Settings</Lines>
 
       {h('AI services')}
       {p('Add a key for each service you want to use. Keys are kept encrypted on this Supernote and each is only ever sent to its own service.')}
@@ -219,13 +227,33 @@ export function SettingsView({
       />
 
       {h('Answers')}
-      <Pick z={z} value={settings.thorough ? 'deep' : 'quick'} onPick={v => change({thorough: v === 'deep'})} options={[{v: 'quick', label: 'Quick'}, {v: 'deep', label: 'Thorough'}]} />
+      <Pick
+        z={z}
+        value={effortOf(settings)}
+        onPick={v => change({effort: v, thorough: v === 'high'})}
+        options={[{v: 'low', label: 'Quick'}, {v: 'medium', label: 'Balanced'}, {v: 'high', label: 'Thorough'}]}
+      />
       {p(
         settings.model.service !== 'anthropic'
-          ? 'Quick and Thorough only change how long Claude thinks; Mistral answers the same either way.'
-          : settings.thorough
-          ? 'Claude thinks longer before answering. Slower and costs more.'
+          ? 'These only change how long Claude thinks; Mistral answers the same either way.'
+          : effortOf(settings) === 'high'
+          ? 'Claude thinks longest before answering. Slower and costs more.'
+          : effortOf(settings) === 'medium'
+          ? 'Claude thinks a little before answering. A middle way.'
           : 'Answers come fast. Good for most questions.',
+      )}
+
+      {h('Other notebooks')}
+      <Pick
+        z={z}
+        value={settings.lookElsewhere ? 'on' : 'off'}
+        onPick={v => change({lookElsewhere: v === 'on'})}
+        options={[{v: 'on', label: 'The AI may look'}, {v: 'off', label: 'Only what I show it'}]}
+      />
+      {p(
+        settings.lookElsewhere
+          ? 'When a question needs it, the AI can find and open your other notebooks (in Note, Document, INBOX and EXPORT) and read their pages.'
+          : 'The AI sees only the pages you attach, and can search the PDF or book that is open. It cannot open your other notebooks.',
       )}
 
       {h('Panel')}
@@ -236,7 +264,12 @@ export function SettingsView({
         onPick={v => change({share: Number(v)})}
         options={[{v: '0.4', label: 'Narrow'}, {v: '0.5', label: 'Half'}, {v: '0.6', label: 'Wide'}]}
       />
-      <Pick z={z} value={settings.large ? 'large' : 'normal'} onPick={v => change({large: v === 'large'})} options={[{v: 'normal', label: 'Normal text'}, {v: 'large', label: 'Large text'}]} />
+      <Pick
+        z={z}
+        value={textSizeOf(settings)}
+        onPick={v => change({textSize: v, large: v === 'large'})}
+        options={[{v: 'small', label: 'Small text'}, {v: 'medium', label: 'Medium text'}, {v: 'large', label: 'Large text'}]}
+      />
       {p('Side and width apply the next time the panel opens.')}
 
       {h('Quick questions')}
@@ -244,10 +277,10 @@ export function SettingsView({
       {starters.map((x, i) => (
         <View key={i} style={[s.starter, {paddingVertical: z.pad * 0.4}]}>
           <View style={{flex: 1, marginRight: 10}}>
-            <Text style={{fontSize: z.small, fontWeight: 'bold', color: '#000'}}>{x.label}</Text>
-            <Text style={{fontSize: z.small, color: '#000'}} numberOfLines={2}>
+            <Lines style={{fontSize: z.small, fontWeight: 'bold', color: '#000'}}>{x.label}</Lines>
+            <Lines style={{fontSize: z.small, color: '#000'}} numberOfLines={2}>
               {x.ask}
-            </Text>
+            </Lines>
           </View>
           <Chip label="Remove" z={z} onPress={() => dropStarter(i)} />
         </View>
@@ -285,6 +318,21 @@ export function SettingsView({
       />
       <Button label="Save" onPress={() => change({aboutMe: about})} z={z} disabled={about === settings.aboutMe} style={[s.left, {marginTop: 10}]} />
 
+      {h('Your words')}
+      {p('Names, projects, acronyms and jargon you use, separated by commas or on lines of their own. They help the AI read your handwriting where a word is unusual. Optional.')}
+      <TextInput
+        value={words}
+        onChangeText={setWords}
+        onEndEditing={() => change({glossary: words})}
+        multiline
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder="e.g. Tanaka, Q3 rollout, NAS, zettel"
+        placeholderTextColor="#555"
+        style={[s.input, {fontSize: z.body, padding: z.pad * 0.6, minHeight: z.body * 4, textAlignVertical: 'top'}]}
+      />
+      <Button label="Save" onPress={() => change({glossary: words})} z={z} disabled={words === settings.glossary} style={[s.left, {marginTop: 10}]} />
+
       {h(`Saved book text: ${bookBytes === null ? '…' : bookBytes < 1024 ? (bookBytes ? `${bookBytes} bytes` : 'none') : bookBytes < 1048576 ? `${Math.round(bookBytes / 1024)} KB` : `${(bookBytes / 1048576).toFixed(1)} MB`}`)}
       {p('To answer questions about a whole PDF or book, the AI reads its text once and keeps it while the book stays open. It is deleted when you open SuperAgent on a different file, or when the tablet restarts. It stays on this Supernote and never syncs.')}
       {p('Clearing it now is safe: nothing of yours is lost. The next question about a whole book just takes longer while its text is read again.')}
@@ -298,7 +346,9 @@ export function SettingsView({
     </ScrollView>
       {msg ? (
         <View style={[s.msg, {padding: z.pad * 0.6}]}>
-          <Text style={{flex: 1, fontSize: z.small, color: '#000'}}>{msg}</Text>
+          <View style={ui.grow}>
+            <Lines style={{fontSize: z.small, color: '#000'}}>{msg}</Lines>
+          </View>
           <Chip label="✕" z={z} onPress={() => setMsg('')} />
         </View>
       ) : null}
@@ -330,7 +380,7 @@ function ModelPicker({
   const [own, setOwn] = useState('');
   const usable = SERVICES.filter(sv => keys[sv.id]);
   const small = {fontSize: z.small, color: '#000', marginBottom: z.pad * 0.5};
-  if (!usable.length) return <Text style={small}>Add a key for a service above first.</Text>;
+  if (!usable.length) return <Lines style={small}>Add a key for a service above first.</Lines>;
 
   const pickService = async (id: ServiceId) => {
     if (id === value.service) return;
@@ -351,7 +401,7 @@ function ModelPicker({
           <Chip key={sv.id} label={service(sv.id).short} z={z} on={sv.id === svc} onPress={() => pickService(sv.id)} />
         ))}
       </View>
-      {!keys[svc] ? <Text style={small}>{`No key for ${service(svc).name}: add one above, or pick a service here.`}</Text> : null}
+      {!keys[svc] ? <Lines style={small}>{`No key for ${service(svc).name}: add one above, or pick a service here.`}</Lines> : null}
       {keys[svc] ? (
         <View style={{marginTop: 4}}>
           {svc !== 'anthropic' && models.length > SHOWN ? (
@@ -370,18 +420,18 @@ function ModelPicker({
               <Chip key={m} label={modelName({service: svc, model: m})} z={z} on={m === value.model} onPress={() => onPick({service: svc, model: m})} />
             ))}
           </View>
-          {matching.length > SHOWN ? <Text style={small}>{`…and ${matching.length - SHOWN} more: type to narrow the list.`}</Text> : null}
+          {matching.length > SHOWN ? <Lines style={small}>{`…and ${matching.length - SHOWN} more: type to narrow the list.`}</Lines> : null}
           {svc === 'anthropic' ? (
-            <Text style={small}>{CLAUDE_MODELS.find(m => m.id === value.model)?.blurb ?? ''}</Text>
+            <Lines style={small}>{CLAUDE_MODELS.find(m => m.id === value.model)?.blurb ?? ''}</Lines>
           ) : (
             <View>
-              <Text style={small}>
+              <Lines style={small}>
                 {loading === svc
                   ? 'Reading the models…'
                   : value.model
                   ? `Using ${value.model}. It must be able to read pictures, as pages are sent as pictures.`
                   : 'Choose a model.'}
-              </Text>
+              </Lines>
               <View style={s.row}>
                 <TextInput
                   value={own}

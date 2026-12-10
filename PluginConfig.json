@@ -6,8 +6,8 @@
   "iconPath": "assets/icon.png",
   "desc": "An AI beside your page: Claude or Mistral. Ask about the page you are on, handwriting you lasso or text you select in a PDF or book; the answer appears in a panel next to the page while you keep reading and writing. When a question needs it, the AI can also search the whole of the open PDF or book and find and read your other notebooks. It can make typed notebooks and page templates too. Bring your own API key: requests go straight from your Supernote to the service you chose, nowhere else.",
   "author": "weedwhitesandwine",
-  "versionName": "0.1.12",
-  "versionCode": "13",
+  "versionName": "0.1.15",
+  "versionCode": "16",
   "uses-permissions": [
     "plugin.permission.FILE:READ",
     "plugin.permission.FILE:WRITE",

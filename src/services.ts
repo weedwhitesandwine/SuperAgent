@@ -67,6 +67,49 @@ export function fromSpeaker(label: string): Choice | null {
   return m ? {service: 'anthropic', model: m.id} : null;
 }
 
+/** Tokens one request used, as the service counted them. */
+export type Usage = {in: number; out: number; cacheRead: number; cacheWrite: number};
+
+/**
+ * What answers cost: dollars for requests whose price is known (Claude), and
+ * the tokens of those whose price isn't (Mistral: its prices differ by model
+ * and change, so only its tokens are counted).
+ */
+export type Spent = {usd: number; tokens: number};
+
+/** Claude's prices in dollars per million tokens: input, output, cached input read back. */
+const CLAUDE_PRICES: Record<string, [number, number, number]> = {
+  'claude-sonnet-5-5': [2, 10, 0.1],
+  'claude-opus-5-5': [4, 20, 0.2],
+  'claude-haiku-5-5': [0.1, 0.5, 0.01],
+};
+
+/** What one request cost. */
+export function spentOn(c: Choice, u: Usage | undefined): Spent | undefined {
+  if (!u) return undefined;
+  const tokens = u.in + u.out + u.cacheRead + u.cacheWrite;
+  if (!tokens) return undefined;
+  let p = c.service === 'anthropic' ? CLAUDE_PRICES[c.model] : undefined;
+  if (!p) return {usd: 0, tokens};
+  // Haiku costs more for a prompt over 100,000 tokens.
+  if (c.model === 'claude-haiku-5-5' && u.in + u.cacheRead + u.cacheWrite > 100000) p = [0.5, 2.5, 0.05];
+  // Writing to the cache costs a quarter more than plain input.
+  return {usd: (u.in * p[0] + u.cacheWrite * p[0] * 1.25 + u.cacheRead * p[2] + u.out * p[1]) / 1e6, tokens: 0};
+}
+
+export function addSpent(a: Spent | undefined, b: Spent | undefined): Spent | undefined {
+  if (!a || !b) return a ?? b;
+  return {usd: a.usd + b.usd, tokens: a.tokens + b.tokens};
+}
+
+/** "about $0.02", "3,400 tokens", or both for a chat that used both services. */
+export function spentLabel(x: Spent): string {
+  const parts: string[] = [];
+  if (x.usd > 0) parts.push(x.usd < 0.005 ? 'under $0.01' : `about $${x.usd.toFixed(2)}`);
+  if (x.tokens > 0) parts.push(`${Math.round(x.tokens).toLocaleString('en-US')} tokens`);
+  return parts.join(' + ');
+}
+
 const NOT_CHAT = /(embed|moderation|tts|transcribe|whisper|audio|realtime|speech|image-gen|imagen|dall-e|ocr|search|aqa|live|computer-use|codestral-embed)/i;
 
 /**

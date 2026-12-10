@@ -1,12 +1,35 @@
 // Shared pieces of the panel, drawn for e-ink: black on white, firm outlines,
 // no greys for anything you need to read, no animation.
 import React from 'react';
-import {StyleProp, StyleSheet, Text, TouchableOpacity, View, ViewStyle} from 'react-native';
+import type {TextSize} from './store';
+import {StyleProp, StyleSheet, Text, TextProps, TouchableOpacity, View, ViewStyle} from 'react-native';
 
 export type Sizes = {body: number; small: number; title: number; pad: number};
 
-export function sizes(large: boolean): Sizes {
-  return large ? {body: 26, small: 22, title: 34, pad: 22} : {body: 22, small: 19, title: 30, pad: 18};
+const SIZES: Record<TextSize, Sizes> = {
+  small: {body: 19, small: 17, title: 26, pad: 15},
+  medium: {body: 22, small: 19, title: 30, pad: 18},
+  large: {body: 26, small: 22, title: 34, pad: 22},
+};
+
+export function sizes(size: TextSize): Sizes {
+  return SIZES[size] ?? SIZES.small;
+}
+
+/**
+ * Text standing on its own in a column, which may wrap: use this, not Text.
+ *
+ * A Text stretched to its column is measured at a width in fractions of a
+ * pixel, but its view gets whole pixels, sometimes one fewer (a Supernote has
+ * 1.875 pixels to the unit). A last word that only just fitted then wraps on
+ * screen onto a line nothing made room for, and is not shown. A Text as wide as
+ * its own words is given whole pixels instead, and with "simple" line breaking
+ * it breaks at that width exactly where it was measured to.
+ *
+ * In a row, put it in a View that takes the room (flex: 1), not flex on the text.
+ */
+export function Lines({style, ...rest}: TextProps) {
+  return <Text textBreakStrategy="simple" {...rest} style={[style, ui.own]} />;
 }
 
 export function Button({
@@ -73,5 +96,7 @@ export const ui = StyleSheet.create({
   off: {opacity: 0.35},
   chip: {flexDirection: 'row', alignItems: 'center', borderWidth: 2, borderColor: '#000', borderRadius: 999, marginRight: 10, marginBottom: 10, backgroundColor: '#fff'},
   wrap: {flexDirection: 'row', flexWrap: 'wrap'},
+  own: {alignSelf: 'flex-start'},
+  grow: {flex: 1, minWidth: 0},
   rule: {height: 2, backgroundColor: '#000'},
 });

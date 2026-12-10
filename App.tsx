@@ -3,14 +3,15 @@
 import React from 'react';
 import {StyleSheet, Text, TouchableOpacity, View} from 'react-native';
 import {PluginManager} from 'sn-plugin-lib';
+import {Lines} from './src/ui';
 
 export default function App() {
   return (
     <View style={s.page}>
-      <Text style={s.title}>SuperAgent</Text>
-      <Text style={s.body}>
+      <Lines style={s.title}>SuperAgent</Lines>
+      <Lines style={s.body}>
         Open a note or a document and tap SuperAgent in the toolbar. In a note you can also lasso something and choose Ask AI; in a PDF or book, select text and choose Ask AI.
-      </Text>
+      </Lines>
       <TouchableOpacity style={s.button} onPress={() => PluginManager.closePluginView()}>
         <Text style={s.buttonText}>Close</Text>
       </TouchableOpacity>

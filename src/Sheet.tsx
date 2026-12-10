@@ -1,14 +1,14 @@
 // The panel beside the page.
 import React, {useEffect, useReducer, useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import {Chats} from './Chats';
 import {Choice, modelName, service} from './services';
 import {Agent} from './native';
 import {current, update, watch} from './session';
 import {SettingsView} from './SettingsView';
-import {loadSettings, saveSettings, Settings} from './store';
+import {loadSettings, saveSettings, Settings, textSizeOf} from './store';
 import {Talk} from './Talk';
-import {Button, Sizes, sizes} from './ui';
+import {Button, Lines, Sizes, sizes} from './ui';
 
 type View_ = 'talk' | 'chats' | 'settings';
 
@@ -25,7 +25,7 @@ export default function Sheet() {
   }, []);
 
   if (!settings || keys === undefined) return <View style={s.page} />;
-  const z = sizes(settings.large);
+  const z = sizes(textSizeOf(settings));
   const left = settings.side === 'left';
 
   const fresh = () => {
@@ -60,12 +60,12 @@ function Header({z, view, setView, fresh, who, model}: {z: Sizes; view: View_; s
   const compact = width > 0 && width < z.body * 36;
   const brand = (
     <View style={s.brand}>
-      <Text style={{fontSize: z.title, fontWeight: 'bold', color: '#000'}} numberOfLines={1}>
+      <Lines style={{fontSize: z.title, fontWeight: 'bold', color: '#000'}} numberOfLines={1}>
         {who}
-      </Text>
-      <Text style={{fontSize: z.small * 0.85, color: '#000', letterSpacing: 1}} numberOfLines={1}>
+      </Lines>
+      <Lines style={{fontSize: z.small * 0.85, color: '#000', letterSpacing: 1}} numberOfLines={1}>
         {model ? model.toUpperCase() : 'NO MODEL CHOSEN'}
-      </Text>
+      </Lines>
     </View>
   );
   const buttons =

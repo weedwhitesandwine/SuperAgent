@@ -5,9 +5,9 @@
 // service they are converted to the chat-completions format on the way out, and
 // the Java side converts the answer back.
 import {EmitterSubscription} from 'react-native';
-import {LOOKUP_GUIDE, LOOKUP_TOOLS} from './library';
+import {lookupGuide, lookupTools} from './library';
 import {onDone, onFail, onText, Agent} from './native';
-import {Choice, service, ServiceId} from './services';
+import {Choice, service, ServiceId, Usage} from './services';
 import {Attachment, Chat, Settings, stamp, Turn} from './store';
 
 export type Starter = {label: string; ask: string};
@@ -56,6 +56,13 @@ export const TOOLS = [
   },
 ];
 
+export type Effort = 'low' | 'medium' | 'high';
+
+/** How long Claude thinks before answering. Settings saved before "Balanced" existed only say thorough or not. */
+export function effortOf(s: Settings): Effort {
+  return s.effort ?? (s.thorough ? 'high' : 'low');
+}
+
 function systemText(s: Settings, c: Choice): string {
   const who = c.service === 'anthropic' ? 'Claude' : 'an AI assistant';
   const parts = [
@@ -64,8 +71,10 @@ function systemText(s: Settings, c: Choice): string {
     'Your answer is read on a black-and-white e-ink screen about half the tablet wide. Keep answers as short as the question allows. Use plain Markdown: short paragraphs, headings, lists and bold. Avoid tables wider than three columns, emoji and images.',
     'You can make typed notebooks and page templates on the tablet with your tools, but only when the person asks for a notebook or a template. Write everything else (essays, summaries, letters, plans) in your answer. After making something, say in a sentence what you made.',
     'When you translate something, put the translation itself between <translation> and </translation> tags, each on its own line: only the translated text, exactly as it should appear on the page (no reading aids, notes or labels inside). Everything else in your answer stays outside the tags. Use the tags only for translations. They are hidden from the person, who can then put just the translation on the page.',
-    LOOKUP_GUIDE,
+    lookupGuide(s.lookElsewhere),
   ];
+  if (s.glossary.trim())
+    parts.push(`Words this person uses (names, projects, acronyms, jargon). Where handwriting is unclear, prefer these readings:\n${s.glossary.trim()}`);
   if (s.aboutMe.trim()) parts.push(`About the person you are helping, in their words:\n${s.aboutMe.trim()}`);
   return parts.join('\n\n');
 }
@@ -137,12 +146,12 @@ export type Request = {service: ServiceId; body: object};
 
 // ---- Claude ---------------------------------------------------------------------
 
-function claudeBase(model: string, thorough: boolean): any {
+function claudeBase(model: string, effort: Effort): any {
   const req: any = {
     model,
     max_tokens: 16000,
     stream: true,
-    output_config: {effort: thorough ? 'high' : 'low'},
+    output_config: {effort},
     cache_control: {type: 'ephemeral'}, // follow-ups reuse the pages already sent
   };
   // If a safety check declines on Sonnet or Opus, let the API retry on a model
@@ -155,7 +164,8 @@ function claudeBase(model: string, thorough: boolean): any {
 
 type ChatMsg = {role: 'system' | 'user' | 'assistant' | 'tool'; content: any; tool_calls?: any[]; tool_call_id?: string; name?: string};
 
-const OPENAI_TOOLS = [...TOOLS, ...LOOKUP_TOOLS].map(t => ({type: 'function', function: {name: t.name, description: t.description, parameters: t.input_schema}}));
+const asFunctions = (tools: Array<{name: string; description: string; input_schema: object}>) =>
+  tools.map(t => ({type: 'function', function: {name: t.name, description: t.description, parameters: t.input_schema}}));
 
 /** Some services accept only short letters-and-digits ids for tool calls; make a steady one from any id. */
 function shortId(id: string): string {
@@ -261,11 +271,11 @@ export function chatRequest(chat: Chat, s: Settings, noMoreLookups = false): Req
   const c = s.model;
   const system = systemText(s, c);
   if (c.service === 'anthropic') {
-    const body: any = {...claudeBase(c.model, s.thorough), system, tools: [...TOOLS, ...LOOKUP_TOOLS], messages: chatMessages(chat)};
+    const body: any = {...claudeBase(c.model, effortOf(s)), system, tools: [...TOOLS, ...lookupTools(s.lookElsewhere)], messages: chatMessages(chat)};
     if (noMoreLookups) body.tool_choice = {type: 'none'};
     return {service: c.service, body};
   }
-  const body: any = {model: c.model, stream: true, messages: capPictures(completionMessages(system, chat.turns, true), MISTRAL_PICTURES), tools: OPENAI_TOOLS};
+  const body: any = {model: c.model, stream: true, messages: capPictures(completionMessages(system, chat.turns, true), MISTRAL_PICTURES), tools: asFunctions([...TOOLS, ...lookupTools(s.lookElsewhere)])};
   if (noMoreLookups) body.tool_choice = 'none';
   return {service: c.service, body};
 }
@@ -277,7 +287,7 @@ export function makerRequest(s: Settings, system: string, chat: Chat, job: strin
     const messages = plainMessages(chat);
     push(messages, 'user', [{type: 'text', text: job}]);
     // Whole notebooks are long, and thinking comes out of the same allowance.
-    const body: any = {...claudeBase(c.model, true), max_tokens: 32000, system, messages};
+    const body: any = {...claudeBase(c.model, 'high'), max_tokens: 32000, system, messages};
     if (format) body.output_config = {...body.output_config, format: {type: 'json_schema', schema: format.schema}};
     return {service: c.service, body};
   }
@@ -289,10 +299,27 @@ export function makerRequest(s: Settings, system: string, chat: Chat, job: strin
 }
 
 export type StreamResult =
-  | {ok: true; blocks: any[]; text: string; stop: string | null}
+  | {ok: true; blocks: any[]; text: string; stop: string | null; usage?: Usage}
   | {ok: false; message: string; stopped: boolean; status: number};
 
 export type Running = {id: string; done: Promise<StreamResult>; stop(): void};
+
+/** The token counts a service sent with its answer, in either service's wording. */
+function usageOf(raw: string): Usage | undefined {
+  try {
+    const u = JSON.parse(raw || '{}');
+    const n = (v: any) => (typeof v === 'number' && v > 0 ? v : 0);
+    const usage = {
+      in: n(u.input_tokens) || n(u.prompt_tokens),
+      out: n(u.output_tokens) || n(u.completion_tokens),
+      cacheRead: n(u.cache_read_input_tokens),
+      cacheWrite: n(u.cache_creation_input_tokens),
+    };
+    return usage.in + usage.out + usage.cacheRead + usage.cacheWrite ? usage : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** After "too many requests", wait this long (ms) before each new try; then give up. */
 const RETRY_WAITS = [3000, 8000, 20000];
@@ -333,7 +360,7 @@ export function stream(req: Request, onChunk?: (sofar: string) => void): Running
           blocks = [{type: 'text', text}];
         }
         const visible = blocks.filter(b => b.type === 'text').map(b => b.text).join('');
-        finish({ok: true, blocks, text: visible || text, stop: e.stop});
+        finish({ok: true, blocks, text: visible || text, stop: e.stop, usage: usageOf(e.usage)});
       }),
       onFail(e => {
         if (e.id !== id) return;

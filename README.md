@@ -13,14 +13,42 @@ You bring your own API key for each one you want to use. These two are the ones 
 
 ## What it does
 
-- **Ask about the page.** The panel sees the page on screen as a picture (for PDFs, its text too).
-- **Ask about part of a page.** Lasso something in a note and choose **Ask AI**, or select text in a PDF or book and choose **Ask AI**.
-- **Ask by hand.** Write your question with the pen on the panel's writing pad instead of typing.
-- **Put answers to use.** **Copy** an answer, **Put on page** (it goes in as a text box under what you lassoed), or **Save as notebook** (a typed notebook in INBOX).
-- **Make notebooks and templates.** Ask for notes, a study sheet or a checklist, and it makes a typed notebook in INBOX. Ask for a planner page, a tracker or lined paper, and it draws a template that appears under the Supernote's own templates (Customization).
-- **Keep your own quick questions.** A new chat offers ready-made questions (Summarise, Explain, Type it up…). Edit, add or remove them in Settings.
-- **Choose models.** Pick one model for answers and another for making notebooks and templates. For services other than Claude, the list of models is read from the service with your key, so new models appear without updating the plugin.
-- **Revisit your chats.** The last 30 are kept on the tablet, and you can delete them one at a time or all at once.
+### Ask
+
+- **About the page.** The panel is shown the page on screen as a picture (for PDFs and books, its text too), so it reads handwriting, diagrams and print alike.
+- **About part of a page.** Lasso something in a note and choose **Ask AI**, or select text in a PDF or book and choose **Ask AI**.
+- **By hand.** Write your question with the pen on the panel's writing pad instead of typing.
+- **About a whole book.** In a PDF or book it can search every page for a word or phrase and read the pages it needs, not only the one on screen.
+- **About your other notebooks.** "What did I write about the budget last week?" It can find your notebooks by name, open them and read their pages. Settings → **Other notebooks** switches this off.
+- **With one tap.** A new chat offers ready-made questions: Summarise, Explain, Type it up, Action items, Check it, Make notes. Edit, add or remove them in Settings.
+- **Again.** **Reuse question** under anything you asked puts it back in the box, to change or send again.
+
+### Make
+
+- **Typed notebooks.** Ask for notes, a study sheet, a summary or a checklist and it writes a typed notebook into `INBOX`, ready to open. **Save as notebook** does the same with any answer.
+- **Page templates.** Ask for a weekly planner, a habit tracker, a meeting page, Cornell notes or dotted paper, and it draws a template sized for your Supernote. It appears with the Supernote's own templates, under Customization.
+- **Text on the page.** **Put on page** places an answer in your note as a text box, under what you lassoed. A translation can go on the page on its own.
+- **Copy.** Any answer can be copied.
+
+Some things to try:
+
+> Type up my handwriting and fix the spelling.
+>
+> Make me a template for a weekly review: three wins, three lessons, next week's priorities.
+>
+> Turn this chapter into a one-page study sheet.
+>
+> Find my project notebook and list everything still to do.
+
+### Make it yours
+
+- **Two services, your choice of model.** Claude (Sonnet, Opus, Haiku) or any Mistral model that can read pictures. Pick one model for answers and another for making notebooks and templates. Mistral's list is read from Mistral with your key, so new models appear without updating the plugin.
+- **Quick, Balanced or Thorough.** How long Claude thinks before it answers.
+- **Your words.** Give it the names, projects and jargon you use, and it reads unusual words in your handwriting better.
+- **About you.** A few lines it always keeps in mind: your work, your level, how you like answers.
+- **The panel.** Left or right side, narrow, half or wide, and small, medium or large text.
+- **What it costs.** Under each answer is roughly what it cost, with a running total for the chat. Claude's are in dollars, from Anthropic's list prices. Mistral's are counted in tokens, because its prices vary by model.
+- **Your chats.** The last 30 are kept on the tablet. Reopen one and it carries on with the model it was using. Delete them one at a time or all at once.
 
 ## Install
 
@@ -29,7 +57,7 @@ You bring your own API key for each one you want to use. These two are the ones 
 3. On the Supernote: open the plugin menu (the puzzle piece), then **Manage Plugins** → **Select Plugin Package**, tick **SuperAgent** and tap **Install**.
 4. Open a note, tap **SuperAgent** in the toolbar, then **Settings**, and add a key under **AI services**.
 
-If you can't paste on the tablet, put the key alone in a text file at `MyStyle/Plugins/SuperAgent/key.txt`. Then tap **Read key from file** in that service's section. The file is deleted once the key is saved (if the tablet refuses, delete it yourself).
+**Paste** beside the key box puts in a key you have copied. If you can't copy it to the tablet, put the key alone in a text file at `MyStyle/Plugins/SuperAgent/key.txt`. Then tap **Read key from file** in that service's section. The file is deleted once the key is saved (if the tablet refuses, delete it yourself).
 
 ## First time: open it in a notebook
 
@@ -37,16 +65,17 @@ Open SuperAgent for the first time inside a **notebook**, not a PDF or book: tap
 
 ## Choosing a model
 
-- **Claude:** Sonnet, Opus and Haiku are offered. **Quick / Thorough** sets how long Claude thinks before it answers.
+- **Claude:** Sonnet, Opus and Haiku are offered. **Quick / Balanced / Thorough** sets how long Claude thinks before it answers.
 - **Mistral:** SuperAgent lists the models Mistral offers. It leaves out those that, by Mistral's own description, can't read pictures or use tools. You can also type any model name.
 - **Pictures are required.** The page is sent as a picture, so the model must be able to read pictures (often called vision).
 - **Tools are needed for making.** Making notebooks and templates needs a model that can use tools.
-- **Quick / Thorough** only affects Claude.
+- **Quick / Balanced / Thorough** only affects Claude.
 
 ## Privacy
 
 - **Keys are encrypted on the tablet.** Each key is encrypted with a key held by Android's protected key store, so a copy of the tablet's files is not enough to read it. All plugins run inside the same Supernote plugin app, though, so another plugin you install could in principle reach it: install plugins you trust, and set a spending limit on each API key at its service. A key is only ever sent to its own service, at that service's fixed address. Settings shows only the last four characters.
 - **What is sent:** questions, and the pages or text you attach, go from the Supernote straight to the service you chose. Nothing goes anywhere else.
+- **Other notebooks.** When a question needs it, the AI can find and open your other notebooks and read their pages. Settings → **Other notebooks** switches that off, so it sees only what you attach and the PDF or book that is open.
 - **Chats stay on the tablet.** They and their pictures are saved only on the tablet, in the plugin's private storage, where they survive plugin updates. Pictures that belong to no chat are cleared after a day.
 - **Clearing up.** Settings → **Delete all chats** removes every chat and its pictures, and an answer SuperAgent left on the clipboard. The plugin never touches the tablet's own system log, which belongs to the tablet and every app on it.
 - **Files.** The plugin writes and deletes files only in its own folders, `MyStyle/Plugins/SuperAgent` and the new notebooks it puts in `INBOX`; anything else is refused.
