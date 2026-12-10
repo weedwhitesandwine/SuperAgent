@@ -92,6 +92,24 @@ final class SheetWindow {
         ui.postDelayed(nap, NAP_DELAY_MS);
     }
 
+    /**
+     * Resuming the React instance makes the tablet mark the main thread as this
+     * plugin's ("current plugin") until the instance pauses, 8 s after the sheet
+     * closes. The tablet loads other plugins on that same thread, and its plugin
+     * sandbox refuses their code as "another plugin's" files, so any plugin
+     * opened meanwhile fails to open (seen 10 Dec 2026). The mark is only meant
+     * to last while a plugin's own full-screen view is up; take it off again.
+     */
+    private static void releaseMainThread() {
+        try {
+            Class<?> c = Class.forName("android.os.PluginSecurityManager");
+            Object m = c.getMethod("getInstance").invoke(null);
+            c.getMethod("clearCurrentPluginId").invoke(m);
+        } catch (Throwable t) {
+            // Older firmware has no plugin sandbox: nothing to release.
+        }
+    }
+
     /** Show the sheet (or move it if it is already up). Must run on the UI thread. */
     static String show(ReactApplicationContext rc, String component, int x, int y, int w, int h) {
         ui.removeCallbacks(nap);
@@ -115,6 +133,7 @@ final class SheetWindow {
         if (rim.getLifecycleState() != LifecycleState.RESUMED) {
             rim.onHostResume(rc.getCurrentActivity());
             Log.i(TAG, "sheet: React instance resumed");
+            releaseMainThread();
         }
 
         // The sheet takes the input focus only while it is being used, and gives

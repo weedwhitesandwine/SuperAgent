@@ -201,7 +201,7 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
     /** Which services have a key saved: service → "…AbCd". */
     @ReactMethod
     public void keyHints(Promise p) {
-        for (String slot : Services.RETIRED) KeyBox.forget(getReactApplicationContext(), slot);
+        KeyBox.forgetRetired(getReactApplicationContext());
         WritableMap m = Arguments.createMap();
         for (String slot : SLOTS) {
             String h = KeyBox.hint(getReactApplicationContext(), slot);

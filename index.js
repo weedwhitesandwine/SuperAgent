@@ -9,6 +9,7 @@
  *
  * @format
  */
+import {onPress} from './src/boot';
 import {AppRegistry, Image, ToastAndroid} from 'react-native';
 import {PluginCommAPI, PluginManager} from 'sn-plugin-lib';
 import App from './App';
@@ -28,14 +29,14 @@ const SELECTION = 3;
 AppRegistry.registerComponent(appName, () => App);
 AppRegistry.registerComponent('SuperAgentSheet', () => Sheet);
 
-PluginManager.init();
+// PluginManager.init() runs in ./src/boot, imported first.
 
-// When the tablet tears the plugin down (state 5, destroyed), take the panel down with it, so
-// no dead window is left behind. Every state is logged, to learn what this firmware sends.
+// Log the plugin's lifecycle states. Don't act on them: for a plugin without a full-screen
+// view the tablet reports 4 (unmounted) and 5 (destroyed) every time its button opens the
+// panel, so closing the panel on them closes it the moment it opens (seen 10 Dec 2026).
 PluginManager.registerPluginLifeListener({
   onMsg(m) {
     console.log('[SuperAgent] plugin state', m?.state);
-    if (m?.state === 5) Agent.hideSheet().catch(() => undefined);
   },
 });
 
@@ -118,8 +119,5 @@ async function pressed(id) {
   }
 }
 
-PluginManager.registerButtonListener({
-  onButtonPress(event) {
-    pressed(event.id);
-  },
-});
+// Taps are caught in ./src/boot from the start; those that came while loading are handled now.
+onPress(event => pressed(event.id));

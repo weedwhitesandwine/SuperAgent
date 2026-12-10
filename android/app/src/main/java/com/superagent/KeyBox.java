@@ -83,6 +83,18 @@ final class KeyBox {
         }
     }
 
+    /** Remove the sealed keys of services this version no longer offers. Never throws. */
+    static void forgetRetired(Context ctx) {
+        for (String slot : Services.RETIRED) {
+            try {
+                //noinspection ResultOfMethodCallIgnored
+                new File(new File(ctx.getFilesDir(), "superagent/keys"), slot + ".sealed").delete();
+            } catch (Throwable ignored) {
+                // nothing saved for it, or it can't be reached: leave it
+            }
+        }
+    }
+
     static void forget(Context ctx, String slot) {
         //noinspection ResultOfMethodCallIgnored
         sealedFile(ctx, slot).delete();
