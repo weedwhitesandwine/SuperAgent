@@ -219,6 +219,50 @@ async function bookText(file: string, progress: (m: string) => void, stopped: ()
   return book;
 }
 
+/** The kinds of element the tablet's handwriting recognition takes: strokes and text boxes. Given any other, it refuses the lot. */
+const READABLE = new Set([0, 500, 501, 502]);
+/** The tablet can take half a minute over a full page; the picture says the same, so don't wait that long. */
+const RECOGNISE_MS = 8000;
+
+/**
+ * The tablet's own reading of the handwriting among `els`, or '' if there is
+ * none, it fails or it takes too long. Never throws: the page's picture goes
+ * to the AI either way.
+ */
+async function recognised(els: any[], path: string, page: number): Promise<string> {
+  try {
+    const ink = els.filter(e => READABLE.has(e?.type));
+    if (!ink.length) return '';
+    const size = got(await PluginFileAPI.getPageSize(path, page));
+    if (!size?.width) return '';
+    let over = false; // answered or given up on: the other side of the race does nothing more
+    const reading = PluginCommAPI.recognizeElements(ink, size).then(
+      r => {
+        if (over) return '';
+        over = true;
+        try {
+          return got(r);
+        } catch {
+          return '';
+        }
+      },
+      () => '',
+    );
+    const t = await Promise.race([
+      reading,
+      Agent.sleep(RECOGNISE_MS).then(() => {
+        if (over) return '';
+        over = true;
+        PluginCommAPI.cancelRecognize().catch(() => undefined);
+        return '';
+      }),
+    ]);
+    return typeof t === 'string' ? t.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
 /** One page, if anything is written on it: a small picture and the tablet's reading of it. */
 async function readPage(path: string, page: number, maxSide: number): Promise<{picture?: string; text?: string} | null> {
   let els: any[] = [];
@@ -230,12 +274,7 @@ async function readPage(path: string, page: number, maxSide: number): Promise<{p
       .map(e => e?.textBox?.textContentFull)
       .filter(t => typeof t === 'string' && t.trim())
       .join('\n');
-    let written = '';
-    const size = got(await PluginFileAPI.getPageSize(path, page));
-    if (size?.width) {
-      const t = got(await PluginCommAPI.recognizeElements(els, size));
-      written = typeof t === 'string' ? t.trim() : '';
-    }
+    const written = await recognised(els, path, page);
     const name = `look-${stamp()}.png`;
     const png = (await picturesDir()) + name;
     let picture: string | undefined;
@@ -447,10 +486,7 @@ async function handwriting(file: string, page: number): Promise<string> {
     const r = got(await PluginFileAPI.getElements(page, file));
     els = Array.isArray(r) ? r : [];
     if (!els.length) return '';
-    const size = got(await PluginFileAPI.getPageSize(file, page));
-    if (!size?.width) return '';
-    const t = got(await PluginCommAPI.recognizeElements(els, size));
-    return typeof t === 'string' ? t.trim().slice(0, 2000) : '';
+    return (await recognised(els, file, page)).slice(0, 2000);
   } catch {
     return '';
   } finally {
