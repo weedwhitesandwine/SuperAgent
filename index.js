@@ -31,9 +31,10 @@ AppRegistry.registerComponent('SuperAgentSheet', () => Sheet);
 
 // PluginManager.init() runs in ./src/boot, imported first.
 
-// Log the plugin's lifecycle states. Don't act on them: for a plugin without a full-screen
-// view the tablet reports 4 (unmounted) and 5 (destroyed) every time its button opens the
-// panel, so closing the panel on them closes it the moment it opens (seen 10 Dec 2026).
+// Log the plugin's lifecycle states, but don't act on them. 4 (unmounted) and 5 (destroyed)
+// come when the tablet tears the plugin down, and the tablet then removes the panel's window
+// itself (SheetWindow notices and lets it go). Closing the panel here as well once closed it
+// the moment it opened.
 PluginManager.registerPluginLifeListener({
   onMsg(m) {
     console.log('[SuperAgent] plugin state', m?.state);

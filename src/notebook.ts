@@ -1,6 +1,6 @@
 // Typed notebooks: Markdown laid out as text boxes (and a few pen lines) on
 // pages the size of this tablet's screen, written into a new notebook in INBOX.
-import {PluginCommAPI, PluginFileAPI, PointUtils} from 'sn-plugin-lib';
+import {PluginCommAPI, PluginFileAPI} from 'sn-plugin-lib';
 import {parse} from './markdown';
 import {Agent} from './native';
 import {homeDir, madeThere} from './store';
@@ -184,7 +184,7 @@ export async function freePath(dir: string, name: string, ext: string): Promise<
   return `${dir}/${base} ${Date.now()}.${ext}`;
 }
 
-async function elementsFor(pg: Page, pageNum: number, size: Size, made: any[]): Promise<void> {
+async function elementsFor(pg: Page, pageNum: number, made: any[]): Promise<void> {
   for (const t of pg.texts) {
     const el: any = ok(await PluginCommAPI.createElement(500), 'text box');
     made.push(el);
@@ -209,8 +209,6 @@ async function elementsFor(pg: Page, pageNum: number, size: Size, made: any[]): 
     made.push(el);
     el.pageNum = pageNum;
     el.layerNum = 0;
-    el.maxX = PointUtils.getRealMaxX(size);
-    el.maxY = PointUtils.getRealMaxY(size);
     el.thickness = line.heavy ? 600 : 300;
     el.stroke.penType = 10;
     el.stroke.penColor = line.grey ? 0x9d : 0x00;
@@ -224,12 +222,11 @@ async function elementsFor(pg: Page, pageNum: number, size: Size, made: any[]): 
       }
       pts.push(p);
     });
-    const emr = pts.map(p => {
-      const e = PointUtils.androidPoint2Emr(p, size);
-      return {x: Math.round(e.x), y: Math.round(e.y)};
-    });
-    await el.stroke.points.setRange(0, emr.length, emr);
-    await el.stroke.pressures.setRange(0, emr.length, emr.map(() => 2600));
+    // Page pixels, as the tablet's library takes them since 0.1.66 (its older
+    // pen-coordinate conversion now puts lines off the page).
+    const px = pts.map(p => ({x: Math.round(p.x), y: Math.round(p.y)}));
+    await el.stroke.points.setRange(0, px.length, px);
+    await el.stroke.pressures.setRange(0, px.length, px.map(() => 2600));
   }
 }
 
@@ -238,7 +235,7 @@ async function fill(path: string, pages: Page[], size: Size, progress?: (m: stri
     progress?.(pages.length > 1 ? `Writing page ${i + 1} of ${pages.length}…` : 'Writing the page…');
     const made: any[] = [];
     try {
-      await elementsFor(pages[i], i, size, made);
+      await elementsFor(pages[i], i, made);
       if (made.length) ok(await PluginFileAPI.insertElements(path, i, made), `page ${i + 1}`);
     } finally {
       await Promise.all(made.map(e => e.recycle?.().catch?.(() => undefined)));

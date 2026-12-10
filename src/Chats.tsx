@@ -1,8 +1,9 @@
 // Earlier conversations: open one to carry on, or delete it.
 import React, {useEffect, useState} from 'react';
 import {ScrollView, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
+import {Choice, fromSpeaker} from './services';
 import {update} from './session';
-import {ChatSummary, deleteChat, listChats, loadChat} from './store';
+import {Chat, ChatSummary, deleteChat, listChats, loadChat} from './store';
 import {Chip, Sizes} from './ui';
 
 function when(t: number): string {
@@ -19,7 +20,17 @@ function fileName(path: string): string {
   return base.replace(/\.(note|pdf|epub|docx?|txt|cbz|mobi|fb2|xps)$/i, '');
 }
 
-export function Chats({z, back}: {z: Sizes; back: () => void}) {
+/** The model that last answered in a chat, if it can still be used. */
+function lastModel(c: Chat): Choice | null {
+  for (let i = c.turns.length - 1; i >= 0; i--) {
+    const t = c.turns[i];
+    if (t.role === 'assistant' && t.model) return fromSpeaker(t.model);
+  }
+  return null;
+}
+
+/** `resume`: switch answers back to the model a reopened chat was using. */
+export function Chats({z, back, resume}: {z: Sizes; back: () => void; resume: (c: Choice) => Promise<void>}) {
   const [items, setItems] = useState<ChatSummary[] | null>(null);
 
   useEffect(() => {
@@ -28,7 +39,11 @@ export function Chats({z, back}: {z: Sizes; back: () => void}) {
 
   const open = async (id: string) => {
     const c = await loadChat(id);
-    if (c) update({chat: c, notice: null});
+    if (c) {
+      const was = lastModel(c);
+      if (was) await resume(was).catch(() => undefined);
+      update({chat: c, notice: null});
+    }
     back();
   };
 

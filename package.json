@@ -1,6 +1,6 @@
 {
   "name": "SuperAgent",
-  "version": "0.1.4",
+  "version": "0.1.11",
   "private": true,
   "scripts": {
     "android": "react-native run-android",
@@ -37,5 +37,5 @@
   "engines": {
     "node": ">=18"
   },
-  "description": "An AI beside your page on a Supernote: Claude, Mistral, OpenAI, Gemini and others"
+  "description": "An AI beside your page on a Supernote: Claude or Mistral"
 }

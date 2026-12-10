@@ -54,6 +54,19 @@ export function speaker(c: Choice): string {
   return `${service(c.service).short} · ${modelName(c)}`;
 }
 
+/** The model behind a label made by `speaker`, if SuperAgent still offers it. */
+export function fromSpeaker(label: string): Choice | null {
+  const cut = label.indexOf(' · ');
+  if (cut < 0) return null;
+  const who = label.slice(0, cut);
+  const name = label.slice(cut + 3);
+  const sv = SERVICES.find(x => x.short === who);
+  if (!sv || !name) return null;
+  if (sv.id !== 'anthropic') return {service: sv.id, model: name};
+  const m = CLAUDE_MODELS.find(x => x.name === name || x.id === name);
+  return m ? {service: 'anthropic', model: m.id} : null;
+}
+
 const NOT_CHAT = /(embed|moderation|tts|transcribe|whisper|audio|realtime|speech|image-gen|imagen|dall-e|ocr|search|aqa|live|computer-use|codestral-embed)/i;
 
 /**

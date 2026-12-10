@@ -367,7 +367,7 @@ function friendly(status: number, message: string, who: string, id: ServiceId): 
   if (status === 402) return `The ${who} account is out of credit.`;
   if (status === 429) return 'Still too many requests after trying again, or the account is out of credit. Try again in a minute.';
   if (status === 529 || status === 503) return `${who} is busy right now. Try again in a moment.`;
-  if (status === 404) return `${who} doesn't know that model (${message}). Choose another in Settings.`;
+  if (status === 404 || /invalid model|model.*(not found|does not exist)/i.test(message)) return `${who} doesn't know that model (${message}). Choose another in Settings.`;
   if (status === 0 && /UnknownHost|ConnectException|SocketTimeout/i.test(message)) return `No connection to ${who}. Is Wi-Fi on?`;
   return message || 'Something went wrong.';
 }

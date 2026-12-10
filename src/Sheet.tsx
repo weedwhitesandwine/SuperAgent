@@ -2,11 +2,11 @@
 import React, {useEffect, useReducer, useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import {Chats} from './Chats';
-import {modelName, service} from './services';
+import {Choice, modelName, service} from './services';
 import {Agent} from './native';
 import {current, update, watch} from './session';
 import {SettingsView} from './SettingsView';
-import {loadSettings, Settings} from './store';
+import {loadSettings, saveSettings, Settings} from './store';
 import {Talk} from './Talk';
 import {Button, Sizes, sizes} from './ui';
 
@@ -34,11 +34,19 @@ export default function Sheet() {
     setView('talk');
   };
 
+  // A reopened chat carries on with the model it was using (and the header says
+  // so), as long as that service's key is still saved.
+  const resume = async (c: Choice) => {
+    if (!keys[c.service]) return;
+    if (c.service === settings.model.service && c.model === settings.model.model) return;
+    setSettings(await saveSettings({model: c}));
+  };
+
   return (
     <View style={[s.page, left ? s.edgeRight : s.edgeLeft]}>
       <Header z={z} view={view} setView={setView} fresh={fresh} who={service(settings.model.service).short} model={modelName(settings.model)} />
       {view === 'talk' && <Talk z={z} hasKey={!!keys[settings.model.service] && !!settings.model.model} settings={settings} openSettings={() => setView('settings')} />}
-      {view === 'chats' && <Chats z={z} back={() => setView('talk')} />}
+      {view === 'chats' && <Chats z={z} back={() => setView('talk')} resume={resume} />}
       {view === 'settings' && <SettingsView z={z} settings={settings} onSettings={setSettings} keys={keys} onKeys={setKeys} />}
     </View>
   );
