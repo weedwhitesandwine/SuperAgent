@@ -40,7 +40,7 @@ PluginManager.registerButton(1, ['NOTE', 'DOC'], {id: TOOLBAR, name: 'SuperAgent
 PluginManager.registerButton(2, ['NOTE'], {id: LASSO, name: 'Ask AI', icon, showType: 0, editDataTypes: [0, 1, 2, 3, 4, 5]});
 PluginManager.registerButton(3, ['DOC'], {id: SELECTION, name: 'Ask AI', icon, showType: 0});
 
-const NEEDED = ['plugin.permission.FILE:READ', 'plugin.permission.FILE:WRITE', 'plugin.permission.INTERNET'];
+const NEEDED = ['plugin.permission.FILE:READ', 'plugin.permission.FILE:WRITE', 'plugin.permission.FILE:DELETE', 'plugin.permission.INTERNET'];
 
 async function allowed() {
   for (const p of NEEDED) {

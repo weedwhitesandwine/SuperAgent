@@ -56,17 +56,58 @@ final class SheetWindow {
     private SheetWindow() {}
 
     static boolean isShown() {
+        dropIfGone();
         return frame != null;
+    }
+
+    /** True once the current frame has been attached; a frame detached after that is gone. */
+    private static boolean attached = false;
+
+    /**
+     * The host can take the sheet's window down behind the plugin's back (it
+     * removes a plugin's "residual" windows when another plugin opens full
+     * screen, or when it tears this one down). Forget a frame that is gone, so
+     * the next show makes a new one instead of moving a dead one.
+     */
+    private static void dropIfGone() {
+        FrameLayout f = frame;
+        if (f == null || !attached || f.isAttachedToWindow()) return;
+        Log.w(TAG, "sheet: the window was removed by the tablet; forgetting it");
+        forget();
+    }
+
+    private static void forget() {
+        try {
+            if (root != null) root.unmountReactApplication();
+        } catch (Throwable t) {
+            Log.w(TAG, "sheet: unmount", t);
+        }
+        frame = null;
+        root = null;
+        params = null;
+        attached = false;
+        keyboardRoom = 0;
+        PenGuard.release(false);
+        ui.removeCallbacks(nap);
+        ui.postDelayed(nap, NAP_DELAY_MS);
     }
 
     /** Show the sheet (or move it if it is already up). Must run on the UI thread. */
     static String show(ReactApplicationContext rc, String component, int x, int y, int w, int h) {
         ui.removeCallbacks(nap);
         WindowManager wm = (WindowManager) rc.getApplicationContext().getSystemService(Context.WINDOW_SERVICE);
+        dropIfGone();
         if (frame != null) {
             params.x = x; params.y = y; params.width = w; params.height = h;
-            wm.updateViewLayout(frame, params);
-            return null;
+            try {
+                wm.updateViewLayout(frame, params);
+                return null;
+            } catch (Throwable t) {
+                Log.w(TAG, "sheet: the old window can't be moved; making a new one", t);
+                try { wm.removeView(frame); } catch (Throwable ignored) { /* already gone */ }
+                forget();
+                ui.removeCallbacks(nap);
+            }
         }
         ReactInstanceManager rim = findEngine(rc);
         if (rim == null) return "This plugin's React instance could not be reached.";
@@ -128,6 +169,18 @@ final class SheetWindow {
             ui.post(SheetWindow::fitKeyboard);
             return insets;
         });
+        f.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                if (frame == v) attached = true;
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                // Taken down by the tablet rather than by hide(): forget it.
+                if (frame == v) ui.post(SheetWindow::dropIfGone);
+            }
+        });
         f.setBackgroundColor(Color.WHITE);
         ReactRootView rv = new ReactRootView(rc);
         rv.startReactApplication(rim, component, null);
@@ -160,6 +213,7 @@ final class SheetWindow {
         frame = f;
         root = rv;
         params = p;
+        attached = f.isAttachedToWindow();
         Log.i(TAG, "sheet: shown " + w + "x" + h + " at " + x + "," + y);
         return null;
     }
@@ -286,6 +340,7 @@ final class SheetWindow {
         frame = null;
         root = null;
         params = null;
+        attached = false;
         keyboardRoom = 0;
         PenGuard.release(false);
         ui.removeCallbacks(nap);

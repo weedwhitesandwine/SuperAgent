@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.view.WindowManager;
 
 import com.facebook.react.bridge.Arguments;
@@ -186,8 +187,14 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
             p.reject("key", "Could not read the key file: " + e.getMessage());
             return;
         }
-        //noinspection ResultOfMethodCallIgnored
-        f.delete();
+        // The key is saved; removing the file may be refused (the tablet wants the
+        // delete permission granted for this session). That must not take the
+        // plugin down: the key is in, the user can delete the file by hand.
+        try {
+            if (!f.delete()) Log.w("SuperAgent", "key file not removed: " + path);
+        } catch (Throwable t) {
+            Log.w("SuperAgent", "key file not removed: " + t.getMessage());
+        }
         p.resolve(KeyBox.hint(getReactApplicationContext(), slot));
     }
 
@@ -319,6 +326,77 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
 
     // ---- files (the plugin's own folder) -------------------------------------
 
+
+    // --- Where the plugin may change files -------------------------------
+    //
+    // The plugin runs inside the tablet's plugin host, which has the system's
+    // rights over every file. So that a wrong path (an empty folder name, a
+    // damaged chat file, a future slip) can never write over or delete the
+    // user's notebooks, every call that writes, moves or deletes is held to the
+    // plugin's own folders. Reading is not limited here.
+
+    private static final String PLUGIN_ID = "4kwp7uyp0dtufcis";
+    private static final String SHARED = "/storage/emulated/0/";
+    /** Shared folders where only files (never a whole folder) may be written or removed. */
+    private static final String[] SHARED_FILES_ONLY = {SHARED + "INBOX"};
+    /** Shared folders the plugin owns entirely. */
+    private static final String[] SHARED_OWN = {SHARED + "MyStyle/Plugins/SuperAgent"};
+
+    private String[] ownRoots() {
+        File files = getReactApplicationContext().getFilesDir();
+        return new String[]{
+                new File(files, "superagent").getAbsolutePath(),
+                new File(files, "plugins/" + PLUGIN_ID).getAbsolutePath(),
+                SHARED_OWN[0],
+        };
+    }
+
+    private static boolean under(String path, String root) {
+        String r;
+        try {
+            r = new File(root).getCanonicalPath();
+        } catch (Exception e) {
+            r = root;
+        }
+        return path.startsWith(r + "/");
+    }
+
+    /**
+     * The file at `path`, if the plugin may write or delete it; otherwise a
+     * SecurityException. `folderToo`: the call may act on a whole folder.
+     */
+    private File writable(String path, boolean folderToo) {
+        if (path == null || path.isEmpty() || !path.startsWith("/")) throw new SecurityException("Not a full path: " + path);
+        String c;
+        try {
+            c = new File(path).getCanonicalPath();
+        } catch (Exception e) {
+            throw new SecurityException("Bad path: " + path);
+        }
+        for (String r : ownRoots()) if (under(c, r)) return new File(c);
+        for (String r : SHARED_FILES_ONLY) {
+            if (under(c, r)) {
+                File f = new File(c);
+                if (folderToo && f.isDirectory()) throw new SecurityException("Won't change a whole folder in " + r);
+                return f;
+            }
+        }
+        throw new SecurityException("SuperAgent may not change files at " + path);
+    }
+
+    /** Same as writable, for makeDir: the shared INBOX folder itself may be made. */
+    private File makeable(String path) {
+        String c;
+        try {
+            c = new File(path).getCanonicalPath();
+        } catch (Exception e) {
+            throw new SecurityException("Bad path: " + path);
+        }
+        for (String r : SHARED_FILES_ONLY) if (c.equals(r)) return new File(c);
+        for (String r : SHARED_OWN) if (c.equals(r)) return new File(c);
+        return writable(path, false);
+    }
+
     @ReactMethod
     public void readText(String path, Promise p) {
         File f = new File(path);
@@ -339,8 +417,14 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
     /** Written beside the target first, then renamed over it, so a crash never leaves half a file. */
     @ReactMethod
     public void writeText(String path, String text, Promise p) {
-        File f = new File(path);
-        File tmp = new File(path + ".part");
+        File f;
+        try {
+            f = writable(path, false);
+        } catch (SecurityException e) {
+            p.reject("write", e.getMessage());
+            return;
+        }
+        File tmp = new File(f.getPath() + ".part");
         try {
             File dir = f.getParentFile();
             //noinspection ResultOfMethodCallIgnored
@@ -359,13 +443,21 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
 
     @ReactMethod
     public void makeDir(String path, Promise p) {
-        File d = new File(path);
-        p.resolve(d.isDirectory() || d.mkdirs());
+        try {
+            File d = makeable(path);
+            p.resolve(d.isDirectory() || d.mkdirs());
+        } catch (Throwable t) {
+            p.reject("dir", t.getMessage());
+        }
     }
 
     @ReactMethod
     public void remove(String path, Promise p) {
-        p.resolve(removeAll(new File(path)));
+        try {
+            p.resolve(removeAll(writable(path, true)));
+        } catch (Throwable t) {
+            p.reject("remove", t.getMessage());
+        }
     }
 
     private static boolean removeAll(File f) {
@@ -402,6 +494,12 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
      */
     @ReactMethod
     public void shrink(String path, double maxSide, Promise p) {
+        try {
+            writable(path, false);
+        } catch (SecurityException e) {
+            p.reject("shrink", e.getMessage());
+            return;
+        }
         new Thread(() -> {
             try {
                 android.graphics.Bitmap src = android.graphics.BitmapFactory.decodeFile(path);
@@ -460,8 +558,14 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
 
     @ReactMethod
     public void copyFile(String from, String to, Promise p) {
+        File dest;
+        try {
+            dest = writable(to, false);
+        } catch (SecurityException e) {
+            p.reject("copy", e.getMessage());
+            return;
+        }
         try (FileInputStream in = new FileInputStream(from)) {
-            File dest = new File(to);
             //noinspection ResultOfMethodCallIgnored
             if (dest.getParentFile() != null) dest.getParentFile().mkdirs();
             try (FileOutputStream out = new FileOutputStream(dest)) {
@@ -506,7 +610,7 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
     public void drawTemplate(String design, double width, double height, String path, Promise p) {
         new Thread(() -> {
             try {
-                File f = new File(path);
+                File f = writable(path, false);
                 //noinspection ResultOfMethodCallIgnored
                 if (f.getParentFile() != null) f.getParentFile().mkdirs();
                 TemplateArt.draw(design, (int) width, (int) height, path);
@@ -520,68 +624,24 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
     private static final String CLIP_LABEL = "SuperAgent answer";
 
     /**
-     * Clear what the tablet keeps of what was asked, beyond the plugin's own
-     * chats: its running system log in memory (which records words written
-     * with the handwriting keyboard and text that apps read from pages), the
-     * copies of that log the tablet saves in its Logs folder, and an answer
-     * this plugin left on the clipboard. Resolves {memory, files, clipboard}.
+     * Take an answer this plugin copied off the clipboard (and nothing else
+     * there). Resolves whether one was taken. The tablet's system log is never
+     * touched: it belongs to the tablet and every app on it.
      */
     @ReactMethod
-    public void clearTraces(Promise p) {
-        new Thread(() -> {
-            WritableMap out = Arguments.createMap();
-            boolean memory = false;
-            try {
-                Process pr = Runtime.getRuntime().exec(new String[]{"logcat", "-b", "all", "-c"});
-                memory = pr.waitFor() == 0;
-            } catch (Throwable t) {
-                android.util.Log.w("SuperAgent", "clearing the log in memory", t);
+    public void clearClipboard(Promise p) {
+        boolean clip = false;
+        try {
+            ClipboardManager cb = (ClipboardManager) getReactApplicationContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            android.content.ClipDescription d = cb.getPrimaryClipDescription();
+            if (d != null && CLIP_LABEL.contentEquals(d.getLabel() == null ? "" : d.getLabel()) && android.os.Build.VERSION.SDK_INT >= 28) {
+                cb.clearPrimaryClip();
+                clip = true;
             }
-            out.putBoolean("memory", memory);
-            int files = 0;
-            File logs = new File(android.os.Environment.getExternalStorageDirectory(), "Logs");
-            files += clearLogFiles(logs, 0);
-            out.putInt("files", files);
-            boolean clip = false;
-            try {
-                ClipboardManager cb = (ClipboardManager) getReactApplicationContext().getSystemService(Context.CLIPBOARD_SERVICE);
-                android.content.ClipDescription d = cb.getPrimaryClipDescription();
-                if (d != null && CLIP_LABEL.contentEquals(d.getLabel() == null ? "" : d.getLabel()) && android.os.Build.VERSION.SDK_INT >= 28) {
-                    cb.clearPrimaryClip();
-                    clip = true;
-                }
-            } catch (Throwable t) {
-                android.util.Log.w("SuperAgent", "clearing the clipboard", t);
-            }
-            out.putBoolean("clipboard", clip);
-            p.resolve(out);
-        }, "agent-traces").start();
-    }
-
-    /** Empty the log being written, and delete older ones (log_android.txt.01 …), in the Logs folder. */
-    private static int clearLogFiles(File dir, int depth) {
-        File[] kids = dir.listFiles();
-        if (kids == null || depth > 3) return 0;
-        int n = 0;
-        for (File k : kids) {
-            if (k.isDirectory()) {
-                n += clearLogFiles(k, depth + 1);
-                continue;
-            }
-            String name = k.getName();
-            if (!name.startsWith("log_android")) continue;
-            try {
-                if (name.equals("log_android.txt")) {
-                    new FileOutputStream(k, false).close(); // still being written: empty it
-                    n++;
-                } else if (k.delete()) {
-                    n++;
-                }
-            } catch (Throwable t) {
-                android.util.Log.w("SuperAgent", "clearing " + k, t);
-            }
+        } catch (Throwable t) {
+            Log.w("SuperAgent", "clearing the clipboard", t);
         }
-        return n;
+        p.resolve(clip);
     }
 
     @ReactMethod

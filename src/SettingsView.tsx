@@ -128,18 +128,10 @@ export function SettingsView({
     await deleteAllChats();
     update({chat: null, notice: null});
     setSure(false);
-    say(`All chats deleted. ${traces(await Agent.clearTraces().catch(() => null))}`);
+    const clip = await Agent.clearClipboard().catch(() => false);
+    say(`All chats deleted${clip ? ', and the copied answer taken off the clipboard' : ''}.`);
   };
 
-  /** What clearing the tablet's traces managed, in a sentence. */
-  const traces = (r: {memory: boolean; files: number; clipboard: boolean} | null) =>
-    !r
-      ? 'The tablet’s log could not be cleared.'
-      : r.memory || r.files
-        ? `The tablet’s log was cleared${r.clipboard ? ', and the copied answer taken off the clipboard' : ''}.`
-        : 'The tablet would not let its log be cleared; it is cleared when the tablet restarts.';
-
-  const clearLog = async () => say(traces(await Agent.clearTraces().catch(() => null)));
 
   const h = (t: string) => <Text style={[s.head, {fontSize: z.body, marginTop: z.pad * 1.4, marginBottom: z.pad * 0.5}]}>{t}</Text>;
   const p = (t: string) => <Text style={{fontSize: z.small, color: '#000', marginBottom: z.pad * 0.5}}>{t}</Text>;
@@ -316,8 +308,6 @@ export function SettingsView({
 
       {h('Privacy')}
       {p('Questions, and the pages or text you attach, go from this Supernote straight to the service you chose, with your key. Nothing goes anywhere else. Chats are saved only on this Supernote.')}
-      {p('The Supernote also keeps a running log of its own, which can record words you write with the handwriting keyboard and text that apps read from pages. Deleting all chats clears it too; this clears it on its own.')}
-      <Button label="Clear the tablet’s log" onPress={clearLog} z={z} style={s.left} />
     </ScrollView>
       {msg ? (
         <View style={[s.msg, {padding: z.pad * 0.6}]}>

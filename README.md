@@ -33,7 +33,7 @@ You bring your own API key for each service you want to use.
 3. On the Supernote: open the plugin menu (the puzzle piece), then **Manage Plugins** → **Select Plugin Package**, tick **SuperAgent** and tap **Install**.
 4. Open a note, tap **SuperAgent** in the toolbar, then **Settings**, and add a key under **AI services**.
 
-If you can't paste on the tablet, put the key alone in a text file at `MyStyle/Plugins/SuperAgent/key.txt`. Then tap **Read key from file** in that service's section. The file is deleted once the key is saved.
+If you can't paste on the tablet, put the key alone in a text file at `MyStyle/Plugins/SuperAgent/key.txt`. Then tap **Read key from file** in that service's section. The file is deleted once the key is saved (if the tablet refuses, delete it yourself).
 
 ## First time: open it in a notebook
 
@@ -49,10 +49,11 @@ Open SuperAgent for the first time inside a **notebook**, not a PDF or book: tap
 
 ## Privacy
 
-- **Keys stay encrypted.** Each key is encrypted on the tablet with a key held by Android's protected key store. It is only ever sent to its own service, at that service's fixed address (for "another service", the address you typed). Settings shows only the last four characters.
+- **Keys are encrypted on the tablet.** Each key is encrypted with a key held by Android's protected key store, so a copy of the tablet's files is not enough to read it. All plugins run inside the same Supernote plugin app, though, so another plugin you install could in principle reach it: install plugins you trust, and set a spending limit on each API key at its service. A key is only ever sent to its own service, at that service's fixed address (for "another service", the address you typed). Settings shows only the last four characters.
 - **What is sent:** questions, and the pages or text you attach, go from the Supernote straight to the service you chose. Nothing goes anywhere else.
 - **Chats stay on the tablet.** They and their pictures are saved only on the tablet, in the plugin's private storage, where they survive plugin updates. Pictures that belong to no chat are cleared after a day.
-- **Clearing up.** Settings → **Delete all chats** removes every chat and its pictures. The Supernote also keeps a running system log of its own, which can record words written with the handwriting keyboard and text that apps read from pages; deleting all chats clears that log as well (in memory and the copies in its `Logs` folder), and **Clear the tablet's log** clears it on its own.
+- **Clearing up.** Settings → **Delete all chats** removes every chat and its pictures, and an answer SuperAgent left on the clipboard. The plugin never touches the tablet's own system log, which belongs to the tablet and every app on it.
+- **Files.** The plugin writes and deletes files only in its own folders, `MyStyle/Plugins/SuperAgent` and the new notebooks it puts in `INBOX`; anything else is refused.
 
 ## Battery
 
