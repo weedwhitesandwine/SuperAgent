@@ -1,6 +1,7 @@
 // The panel beside the page.
 import React, {useEffect, useReducer, useState} from 'react';
-import {StyleSheet, View} from 'react-native';
+import {Keyboard, StyleSheet, View} from 'react-native';
+import {wakePdfInk} from './context';
 import {Chats} from './Chats';
 import {Choice, modelName, service} from './services';
 import {Agent} from './native';
@@ -19,6 +20,15 @@ export default function Sheet() {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
 
   useEffect(() => watch(redraw), []);
+  // On a PDF the page takes no ink after the keyboard has been up; reopening it fixes that.
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidHide', () => {
+      Agent.sleep(500)
+        .then(wakePdfInk)
+        .catch(() => undefined);
+    });
+    return () => sub.remove();
+  }, []);
   useEffect(() => {
     loadSettings().then(setSettings);
     Agent.keyHints().then(setKeys);

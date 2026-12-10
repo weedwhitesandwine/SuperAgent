@@ -4,7 +4,7 @@
  *
  * Three buttons, all without the plugin's full-screen view, so the page stays
  * usable: "SuperAgent" in the toolbar of notes and documents (shows the page),
- * "Ask AI" in a note's lasso menu (shows the lassoed part) and "Ask AI" in a
+ * "Ask AI" in the lasso menu of notes and documents (shows the lassoed part) and "Ask AI" in a
  * document's text-selection menu (shows the selected text).
  *
  * @format
@@ -48,7 +48,7 @@ Agent.penInkOn().catch(() => undefined);
 
 const icon = Image.resolveAssetSource(require('./assets/icon.png')).uri;
 PluginManager.registerButton(1, ['NOTE', 'DOC'], {id: TOOLBAR, name: 'SuperAgent', icon, showType: 0});
-PluginManager.registerButton(2, ['NOTE'], {id: LASSO, name: 'Ask AI', icon, showType: 0, editDataTypes: [0, 1, 2, 3, 4, 5]});
+PluginManager.registerButton(2, ['NOTE', 'DOC'], {id: LASSO, name: 'Ask AI', icon, showType: 0, editDataTypes: [0, 1, 2, 3, 4, 5]});
 PluginManager.registerButton(3, ['DOC'], {id: SELECTION, name: 'Ask AI', icon, showType: 0});
 
 const NEEDED = ['plugin.permission.FILE:READ', 'plugin.permission.FILE:WRITE', 'plugin.permission.FILE:DELETE', 'plugin.permission.INTERNET'];

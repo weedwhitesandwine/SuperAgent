@@ -22,6 +22,25 @@ async function maybe<T>(p: Promise<any>, what: string): Promise<T | null> {
   }
 }
 
+/** `p`, or nothing if the tablet hasn't answered within 3 seconds. */
+function soon<T>(p: Promise<T>): Promise<T | null> {
+  return Promise.race([p, Agent.sleep(3000).then(() => null)]);
+}
+
+/**
+ * Ratta's PDF app stops taking ink once a plugin's text box has used the
+ * keyboard (firmware 3.31.45, seen 10 Dec 2026): the pen still reaches the
+ * tablet but draws nothing until the file is opened again. Notes are not
+ * affected. Reopening the PDF on the same page brings the ink back; call this
+ * after the keyboard closes. Does nothing in a note.
+ */
+export async function wakePdfInk(): Promise<void> {
+  const file = await maybe<string>(PluginCommAPI.getCurrentFilePath(), 'current file');
+  if (!file || file.toLowerCase().endsWith('.note')) return;
+  const page = await maybe<number>(PluginCommAPI.getCurrentPageNum(), 'current page');
+  await maybe(PluginFileAPI.openFile(file, typeof page === 'number' ? page : -1), 'reopen file');
+}
+
 /** The file and page on screen now, telling notes from documents by the file. */
 export async function whereNow(): Promise<Origin> {
   const file = got<string>(await PluginCommAPI.getCurrentFilePath(), 'current file');
@@ -67,9 +86,30 @@ export async function lassoAttachment(): Promise<Attachment> {
     if (made?.imagePath && made.imagePath !== tmp) await Agent.copyFile(made.imagePath, tmp);
   });
   const rect = await maybe<Attachment['rect']>(PluginCommAPI.getLassoRect(), 'lasso position');
-  const boxes = (await maybe<Array<{textContentFull?: string | null}>>(PluginNoteAPI.getLassoText(), 'lasso text')) || [];
+  // Text boxes and links are notebook calls; on a PDF they may fail or never answer, so they get a few seconds.
+  const boxes = (await maybe<Array<{textContentFull?: string | null}>>(soon(PluginNoteAPI.getLassoText()), 'lasso text')) || [];
   const typed = boxes.map(b => (b.textContentFull || '').trim()).filter(Boolean).join('\n');
-  return {kind: 'lasso', label: 'Lassoed', picture: png, text: typed || undefined, rect: rect || undefined};
+  const links = ((await maybe<LassoLink[]>(soon(PluginNoteAPI.getLassoLinks()), 'lasso links')) || []).map(linkLine).filter(Boolean);
+  return {kind: 'lasso', label: 'Lassoed', picture: png, text: typed || undefined, rect: rect || undefined, links: links.length ? links : undefined};
+}
+
+type LassoLink = {category?: number; linkType?: number; destPath?: string; destPage?: number; showText?: string; fullText?: string};
+
+/** A lassoed link in words: where it leads, so the AI can follow it. */
+function linkLine(l: LassoLink): string {
+  const to = (l.destPath || '').replace('/storage/emulated/0/', '');
+  const page = typeof l.destPage === 'number' && l.destPage >= 0 ? `page ${l.destPage + 1} of ` : '';
+  const what =
+    l.linkType === 4 ? `the web address ${to}`
+    : l.linkType === 0 ? `${page}the notebook ${to}`
+    : l.linkType === 1 ? `the notebook ${to}`
+    : l.linkType === 2 ? `${page}the document ${to}`
+    : l.linkType === 3 ? `the picture ${to}`
+    : l.linkType === 6 ? `a digest in ${to}`
+    : to;
+  if (!what) return '';
+  const words = (l.fullText || l.showText || '').trim();
+  return words ? `“${words}” links to ${what}` : `A link (drawn) to ${what}`;
 }
 
 /** Text selected in a PDF or book. */

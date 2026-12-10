@@ -98,6 +98,10 @@ function userContent(t: Extract<Turn, {role: 'user'}>): any[] {
       const tag = a.kind === 'selection' ? 'selected_text' : a.kind === 'lasso' ? 'lassoed_text' : 'page_text';
       notes.push(`<${tag}>\n${a.text}\n</${tag}>`);
     }
+    if (a.links?.length) {
+      const how = 'To see what a linked notebook says, read it with read_notebook (the page given, if any). A linked PDF or book can be read only once it is open on screen. Web addresses cannot be opened from here.';
+      notes.push(`<lassoed_links>\n${a.links.join('\n')}\n</lassoed_links>\n${how}`);
+    }
   }
   if (notes.length) out.push({type: 'text', text: notes.join('\n\n')});
   if (writing?.picture) {

@@ -16,7 +16,7 @@ You bring your own API key for each one you want to use. These two are the ones 
 ### Ask
 
 - **About the page.** The panel is shown the page on screen as a picture (for PDFs and books, its text too), so it reads handwriting, diagrams and print alike.
-- **About part of a page.** Lasso something in a note and choose **Ask AI**, or select text in a PDF or book and choose **Ask AI**.
+- **About part of a page.** Lasso something in a note or a PDF and choose **Ask AI**, or select text in a PDF or book and choose **Ask AI**. Links you lasso go along too, so the AI can follow one to the notebook page it leads to.
 - **By hand.** Write your question with the pen on the panel's writing pad instead of typing.
 - **About a whole book.** In a PDF or book it can search every page for a word or phrase and read the pages it needs, not only the one on screen.
 - **About your other notebooks.** "What did I write about the budget last week?" It can find your notebooks by name, open them and read their pages. Settings → **Other notebooks** switches this off.

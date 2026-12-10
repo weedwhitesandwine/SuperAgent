@@ -148,6 +148,7 @@ export type Attachment = {
   picture?: string; // a PNG in the pictures folder
   text?: string; // typed or recognised text that goes with it
   rect?: {left: number; top: number; right: number; bottom: number}; // lasso, page pixels
+  links?: string[]; // lasso: where lassoed links lead, in words
   file?: string; // page: which file and page (0-based) it shows
   page?: number;
 };
