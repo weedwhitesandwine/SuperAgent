@@ -27,7 +27,6 @@ export function SettingsView({
 }) {
   const [open, setOpen] = useState<ServiceId | null>(null);
   const [typed, setTyped] = useState('');
-  const [base, setBase] = useState(settings.customBase);
   const [about, setAbout] = useState(settings.aboutMe);
   const [sure, setSure] = useState(false);
   const [newLabel, setNewLabel] = useState('');
@@ -58,7 +57,7 @@ export function SettingsView({
     if (id === 'anthropic') return CLAUDE_MODELS.map(m => m.id);
     setLoading(id);
     try {
-      const list = usableModels(id, await Agent.listModels(id, settings.customBase));
+      const list = usableModels(id, await Agent.listModels(id));
       await change({models: {...(await loadSettings()).models, [id]: list}});
       if (!list.length && !quiet) say('The service listed no models that can read pages. Type a model name instead.');
       return list;
@@ -158,18 +157,6 @@ export function SettingsView({
         {isOpen ? (
           <View style={{marginTop: z.pad * 0.6}}>
             {p(sv.help)}
-            {sv.id === 'custom' ? (
-              <TextInput
-                value={base}
-                onChangeText={setBase}
-                onEndEditing={() => change({customBase: base.trim()})}
-                placeholder="https://…/v1"
-                placeholderTextColor="#555"
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={[s.input, s.flat, {fontSize: z.body, padding: z.pad * 0.5, marginBottom: 12}]}
-              />
-            ) : null}
             {hint ? (
               <Button label="Remove key" onPress={() => forget(sv.id)} z={z} style={s.left} />
             ) : (
@@ -235,7 +222,7 @@ export function SettingsView({
       <Pick z={z} value={settings.thorough ? 'deep' : 'quick'} onPick={v => change({thorough: v === 'deep'})} options={[{v: 'quick', label: 'Quick'}, {v: 'deep', label: 'Thorough'}]} />
       {p(
         settings.model.service !== 'anthropic'
-          ? 'Quick and Thorough only change how long Claude thinks; other services answer the same either way.'
+          ? 'Quick and Thorough only change how long Claude thinks; Mistral answers the same either way.'
           : settings.thorough
           ? 'Claude thinks longer before answering. Slower and costs more.'
           : 'Answers come fast. Good for most questions.',

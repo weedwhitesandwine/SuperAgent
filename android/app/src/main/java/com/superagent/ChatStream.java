@@ -16,7 +16,7 @@ import java.util.TreeMap;
 
 /**
  * One streamed request to a service that speaks the widely shared
- * "chat completions" format (Mistral, OpenAI, Gemini, OpenRouter and others).
+ * "chat completions" format (Mistral).
  *
  * As with Claude, pictures arrive as "file:/path" and are read and encoded here.
  * The answer is handed back in the same shape the Claude side uses (text and

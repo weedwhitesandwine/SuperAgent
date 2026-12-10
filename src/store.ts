@@ -1,7 +1,7 @@
 // Settings and chats, kept as JSON in the plugin's own folder on the tablet.
 import {PluginManager} from 'sn-plugin-lib';
 import {Agent} from './native';
-import {Choice, DEFAULT_CHAT, DEFAULT_MAKER, ServiceId} from './services';
+import {Choice, DEFAULT_CHAT, DEFAULT_MAKER, SERVICES, ServiceId} from './services';
 
 // ---- where things live ------------------------------------------------------
 
@@ -89,7 +89,6 @@ export function stamp(): string {
 export type Settings = {
   model: Choice; // answers in the chat
   maker: Choice; // makes notebooks and templates
-  customBase: string; // web address of "another service"
   models: Partial<Record<ServiceId, string[]>>; // each service's usable models, as last read
   starters: Array<{label: string; ask: string}> | null; // null = the standard ones
   thorough: boolean; // false = quick answers
@@ -99,7 +98,7 @@ export type Settings = {
   aboutMe: string;
 };
 
-const DEFAULTS: Settings = {model: DEFAULT_CHAT, maker: DEFAULT_MAKER, customBase: '', models: {}, starters: null, thorough: false, side: 'right', share: 0.5, large: false, aboutMe: ''};
+const DEFAULTS: Settings = {model: DEFAULT_CHAT, maker: DEFAULT_MAKER, models: {}, starters: null, thorough: false, side: 'right', share: 0.5, large: false, aboutMe: ''};
 
 let settings: Settings | null = null;
 
@@ -113,6 +112,12 @@ export async function loadSettings(): Promise<Settings> {
     // unreadable settings: start from the defaults
   }
   settings = {...DEFAULTS, ...saved};
+  // Services that were dropped (OpenAI, Gemini, OpenRouter, another service): back to the defaults.
+  const ok = (c: Choice | undefined) => !!c && SERVICES.some(x => x.id === c.service);
+  if (!ok(settings.model)) settings.model = DEFAULT_CHAT;
+  if (!ok(settings.maker)) settings.maker = DEFAULT_MAKER;
+  settings.models = Object.fromEntries(Object.entries(settings.models ?? {}).filter(([id]) => SERVICES.some(x => x.id === id)));
+  delete (settings as any).customBase;
   return settings;
 }
 

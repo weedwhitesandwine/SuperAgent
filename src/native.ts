@@ -17,8 +17,8 @@ interface AgentNative {
   importKeyFile(service: string, path: string): Promise<string | null>;
   keyHints(): Promise<Record<string, string>>;
   forgetKey(service: string): Promise<boolean>;
-  ask(id: string, service: string, customBase: string, body: string): Promise<boolean>;
-  listModels(service: string, customBase: string): Promise<string>;
+  ask(id: string, service: string, body: string): Promise<boolean>;
+  listModels(service: string): Promise<string>;
   stop(id: string): void;
   readText(path: string): Promise<string | null>;
   writeText(path: string, text: string): Promise<boolean>;

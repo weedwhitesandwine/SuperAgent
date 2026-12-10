@@ -8,12 +8,8 @@ It works with:
 
 - **Claude** (Anthropic)
 - **Mistral**
-- **OpenAI**
-- **Google Gemini**
-- **OpenRouter**: one key for many companies' models
-- **Another service**: any service that accepts OpenAI-style chat requests, at a web address you give
 
-You bring your own API key for each service you want to use.
+You bring your own API key for each one you want to use. These two are the ones it has been tested with; earlier versions also offered OpenAI, Gemini, OpenRouter and other services, and keys saved for those are removed on update.
 
 ## What it does
 
@@ -42,14 +38,14 @@ Open SuperAgent for the first time inside a **notebook**, not a PDF or book: tap
 ## Choosing a model
 
 - **Claude:** Sonnet, Opus and Haiku are offered. **Quick / Thorough** sets how long Claude thinks before it answers.
-- **Other services:** SuperAgent lists the models the service offers. It leaves out those that, by the service's own description, can't read pictures or use tools. You can also type any model name.
+- **Mistral:** SuperAgent lists the models Mistral offers. It leaves out those that, by Mistral's own description, can't read pictures or use tools. You can also type any model name.
 - **Pictures are required.** The page is sent as a picture, so the model must be able to read pictures (often called vision).
 - **Tools are needed for making.** Making notebooks and templates needs a model that can use tools.
 - **Quick / Thorough** only affects Claude.
 
 ## Privacy
 
-- **Keys are encrypted on the tablet.** Each key is encrypted with a key held by Android's protected key store, so a copy of the tablet's files is not enough to read it. All plugins run inside the same Supernote plugin app, though, so another plugin you install could in principle reach it: install plugins you trust, and set a spending limit on each API key at its service. A key is only ever sent to its own service, at that service's fixed address (for "another service", the address you typed). Settings shows only the last four characters.
+- **Keys are encrypted on the tablet.** Each key is encrypted with a key held by Android's protected key store, so a copy of the tablet's files is not enough to read it. All plugins run inside the same Supernote plugin app, though, so another plugin you install could in principle reach it: install plugins you trust, and set a spending limit on each API key at its service. A key is only ever sent to its own service, at that service's fixed address. Settings shows only the last four characters.
 - **What is sent:** questions, and the pages or text you attach, go from the Supernote straight to the service you chose. Nothing goes anywhere else.
 - **Chats stay on the tablet.** They and their pictures are saved only on the tablet, in the plugin's private storage, where they survive plugin updates. Pictures that belong to no chat are cleared after a day.
 - **Clearing up.** Settings → **Delete all chats** removes every chat and its pictures, and an answer SuperAgent left on the clipboard. The plugin never touches the tablet's own system log, which belongs to the tablet and every app on it.

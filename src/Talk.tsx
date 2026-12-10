@@ -71,7 +71,7 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
             </Text>
             <Text style={{fontSize: z.small, color: '#000', marginTop: 8, marginBottom: z.pad}}>
               {settings.model.model
-                ? 'SuperAgent talks to Claude, Mistral, OpenAI, Gemini and others with your own key, straight from this Supernote. Settings explains how to add one.'
+                ? 'SuperAgent talks to Claude or Mistral with your own key, straight from this Supernote. Settings explains how to add one.'
                 : `In Settings, under “Answers come from”, pick one of ${who}’s models or type its name.`}
             </Text>
             <Button label="Open Settings" onPress={openSettings} z={z} solid />

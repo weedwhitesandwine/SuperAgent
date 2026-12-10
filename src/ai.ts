@@ -132,8 +132,8 @@ export function plainMessages(chat: Chat): Msg[] {
   return messages;
 }
 
-/** A request ready to send: which service, its address (custom only) and the body. */
-export type Request = {service: ServiceId; base: string; body: object};
+/** A request ready to send: which service, and the body. */
+export type Request = {service: ServiceId; body: object};
 
 // ---- Claude ---------------------------------------------------------------------
 
@@ -236,6 +236,24 @@ function completionMessages(system: string, turns: Turn[], withTools: boolean): 
   return out;
 }
 
+/** Mistral takes at most this many pictures in one request, counting the whole conversation. */
+const MISTRAL_PICTURES = 8;
+
+/** Keep only the newest `max` pictures; older ones become a short note, so the request is accepted. */
+function capPictures(messages: ChatMsg[], max: number): ChatMsg[] {
+  let seen = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (!Array.isArray(m.content)) continue;
+    m.content = m.content.map((part: any) => {
+      if (part?.type !== 'image_url') return part;
+      seen++;
+      return seen <= max ? part : {type: 'text', text: '(An earlier page picture is left out here: the service takes only a few pictures per request.)'};
+    });
+  }
+  return messages;
+}
+
 // ---- requests ---------------------------------------------------------------------
 
 /** `noMoreLookups`: the lookups for this question are used up, so the AI must answer now. */
@@ -245,11 +263,11 @@ export function chatRequest(chat: Chat, s: Settings, noMoreLookups = false): Req
   if (c.service === 'anthropic') {
     const body: any = {...claudeBase(c.model, s.thorough), system, tools: [...TOOLS, ...LOOKUP_TOOLS], messages: chatMessages(chat)};
     if (noMoreLookups) body.tool_choice = {type: 'none'};
-    return {service: c.service, base: '', body};
+    return {service: c.service, body};
   }
-  const body: any = {model: c.model, stream: true, messages: completionMessages(system, chat.turns, true), tools: OPENAI_TOOLS};
+  const body: any = {model: c.model, stream: true, messages: capPictures(completionMessages(system, chat.turns, true), MISTRAL_PICTURES), tools: OPENAI_TOOLS};
   if (noMoreLookups) body.tool_choice = 'none';
-  return {service: c.service, base: s.customBase, body};
+  return {service: c.service, body};
 }
 
 /** For the model that makes things: the chat as plain questions and answers, plus the job. */
@@ -261,13 +279,13 @@ export function makerRequest(s: Settings, system: string, chat: Chat, job: strin
     // Whole notebooks are long, and thinking comes out of the same allowance.
     const body: any = {...claudeBase(c.model, true), max_tokens: 32000, system, messages};
     if (format) body.output_config = {...body.output_config, format: {type: 'json_schema', schema: format.schema}};
-    return {service: c.service, base: '', body};
+    return {service: c.service, body};
   }
   const messages = completionMessages(system, chat.turns, false);
   add(messages, {role: 'user', content: [{type: 'text', text: job}]});
-  const body: any = {model: c.model, stream: true, messages};
+  const body: any = {model: c.model, stream: true, messages: capPictures(messages, MISTRAL_PICTURES)};
   if (format) body.response_format = {type: 'json_schema', json_schema: {name: 'page_template', schema: format.schema, strict: true}};
-  return {service: c.service, base: s.customBase, body};
+  return {service: c.service, body};
 }
 
 export type StreamResult =
@@ -276,14 +294,27 @@ export type StreamResult =
 
 export type Running = {id: string; done: Promise<StreamResult>; stop(): void};
 
+/** After "too many requests", wait this long (ms) before each new try; then give up. */
+const RETRY_WAITS = [3000, 8000, 20000];
+
 /** Send one request; `onChunk` gets the answer text so far as it arrives. */
 export function stream(req: Request, onChunk?: (sofar: string) => void): Running {
   const who = service(req.service).short;
   const id = stamp();
   let text = '';
+  let tries = 0;
+  let waiting: ReturnType<typeof setTimeout> | null = null;
+  let stopped = false;
   const subs: EmitterSubscription[] = [];
+  let finish: (r: StreamResult) => void = () => undefined;
+  const send = () =>
+    Agent.ask(id, req.service, JSON.stringify(req.body)).catch((err: any) =>
+      finish({ok: false, message: err?.message ?? String(err), stopped: false, status: 0}),
+    );
   const done = new Promise<StreamResult>(resolve => {
-    const finish = (r: StreamResult) => {
+    finish = (r: StreamResult) => {
+      if (waiting) clearTimeout(waiting);
+      waiting = null;
       subs.forEach(x => x.remove());
       resolve(r);
     };
@@ -306,21 +337,35 @@ export function stream(req: Request, onChunk?: (sofar: string) => void): Running
       }),
       onFail(e => {
         if (e.id !== id) return;
-        finish({ok: false, message: friendly(e.status, e.message, who), stopped: e.status === -1, status: e.status});
+        // Too many requests at once: wait and try again, as long as nothing has been shown yet.
+        if (e.status === 429 && !text && !stopped && tries < RETRY_WAITS.length) {
+          waiting = setTimeout(() => {
+            waiting = null;
+            if (!stopped) send();
+          }, RETRY_WAITS[tries++]);
+          return;
+        }
+        finish({ok: false, message: friendly(e.status, e.message, who, req.service), stopped: e.status === -1, status: e.status});
       }),
     );
-    Agent.ask(id, req.service, req.base, JSON.stringify(req.body)).catch((err: any) =>
-      finish({ok: false, message: err?.message ?? String(err), stopped: false, status: 0}),
-    );
+    send();
   });
-  return {id, done, stop: () => Agent.stop(id)};
+  const stop = () => {
+    stopped = true;
+    if (waiting) finish({ok: false, message: 'Stopped.', stopped: true, status: -1});
+    else Agent.stop(id);
+  };
+  return {id, done, stop};
 }
 
-function friendly(status: number, message: string, who: string): string {
+function friendly(status: number, message: string, who: string, id: ServiceId): string {
   if (status === -1) return 'Stopped.';
+  // Mistral also answers 401 when a free plan's monthly allowance is used up.
+  if (status === 401 && id === 'mistral')
+    return 'Mistral refused the request: either the API key is wrong, or the free monthly allowance is used up. Check both at console.mistral.ai.';
   if (status === 401 || status === 403) return `${who} did not accept the API key. Check it in Settings.`;
   if (status === 402) return `The ${who} account is out of credit.`;
-  if (status === 429) return 'Too many requests just now, or the account is out of credit. Try again in a moment.';
+  if (status === 429) return 'Still too many requests after trying again, or the account is out of credit. Try again in a minute.';
   if (status === 529 || status === 503) return `${who} is busy right now. Try again in a moment.`;
   if (status === 404) return `${who} doesn't know that model (${message}). Choose another in Settings.`;
   if (status === 0 && /UnknownHost|ConnectException|SocketTimeout/i.test(message)) return `No connection to ${who}. Is Wi-Fi on?`;

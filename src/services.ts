@@ -1,10 +1,10 @@
 // The AI services SuperAgent can use, and their models.
 //
-// Claude is reached through Anthropic's own API. Every other service is reached
-// through the "chat completions" format that most AI companies accept; its
-// models are read from the service with your key, so new ones appear by themselves.
+// Claude is reached through Anthropic's own API. Mistral is reached through the
+// "chat completions" format; its models are read from Mistral with your key, so
+// new ones appear by themselves.
 
-export type ServiceId = 'anthropic' | 'mistral' | 'openai' | 'gemini' | 'openrouter' | 'custom';
+export type ServiceId = 'anthropic' | 'mistral';
 
 export type Service = {
   id: ServiceId;
@@ -24,24 +24,6 @@ export const SERVICES: Service[] = [
     help: 'Make a key at console.mistral.ai under API keys.',
     placeholder: 'Mistral API key',
     prefer: ['mistral-large-latest', 'mistral-medium-latest', 'mistral-small-latest'],
-  },
-  {id: 'openai', name: 'OpenAI', short: 'OpenAI', help: 'Make a key at platform.openai.com under API keys.', placeholder: 'sk-…', prefer: []},
-  {id: 'gemini', name: 'Google Gemini', short: 'Gemini', help: 'Make a key at aistudio.google.com (Get API key).', placeholder: 'AIza…', prefer: []},
-  {
-    id: 'openrouter',
-    name: 'OpenRouter',
-    short: 'OpenRouter',
-    help: "Make a key at openrouter.ai under Keys. One key reaches many companies' models, paid from one account.",
-    placeholder: 'sk-or-…',
-    prefer: [],
-  },
-  {
-    id: 'custom',
-    name: 'Another service',
-    short: 'AI',
-    help: 'Any service that accepts OpenAI-style chat requests. Give its web address (it usually ends in /v1) and a key.',
-    placeholder: 'API key',
-    prefer: [],
   },
 ];
 
@@ -93,16 +75,8 @@ export function usableModels(id: ServiceId, raw: string): string[] {
     if (id === 'mistral') {
       const c = m.capabilities;
       if (c && (c.completion_chat === false || c.function_calling === false || c.vision === false)) continue;
-    } else if (id === 'openrouter') {
-      const inputs: string[] = m.architecture?.input_modalities ?? [];
-      const params: string[] = m.supported_parameters ?? [];
-      if (!inputs.includes('image') || !params.includes('tools')) continue;
-    } else if (id === 'openai') {
-      if (!/^(gpt|o\d|chatgpt)/i.test(mid)) continue;
-    } else if (id === 'gemini') {
-      if (!/gemini/i.test(mid)) continue;
     }
-    if (id !== 'openrouter' && NOT_CHAT.test(mid)) continue;
+    if (NOT_CHAT.test(mid)) continue;
     if (!ids.includes(mid)) ids.push(mid);
   }
   return ids.sort((a, b) => a.localeCompare(b));

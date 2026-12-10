@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** What JavaScript can ask of the tablet: the sheet, the key, requests and files. */
 public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStream.Sink {
-    private static final String[] SLOTS = {"anthropic", "mistral", "openai", "gemini", "openrouter", "custom"};
+    private static final String[] SLOTS = {"anthropic", "mistral"};
     private final Map<String, Services.Job> running = new ConcurrentHashMap<>();
 
     AgentModule(ReactApplicationContext rc) {
@@ -201,6 +201,7 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
     /** Which services have a key saved: service → "…AbCd". */
     @ReactMethod
     public void keyHints(Promise p) {
+        for (String slot : Services.RETIRED) KeyBox.forget(getReactApplicationContext(), slot);
         WritableMap m = Arguments.createMap();
         for (String slot : SLOTS) {
             String h = KeyBox.hint(getReactApplicationContext(), slot);
@@ -217,20 +218,17 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
 
     // ---- requests -----------------------------------------------------------
 
-    /**
-     * Send one request to a service with that service's key. `customBase` is
-     * only used for the "custom" service; every other address is fixed.
-     */
+    /** Send one request to a service with that service's key. */
     @ReactMethod
-    public void ask(String id, String slot, String customBase, String body, Promise p) {
+    public void ask(String id, String slot, String body, Promise p) {
         String key = KeyBox.load(getReactApplicationContext(), slot);
         if (key == null) {
             p.reject("nokey", "Add an API key for this service in Settings first.");
             return;
         }
-        String root = Services.root(slot, customBase);
+        String root = Services.root(slot);
         if (root == null) {
-            p.reject("address", "The service's web address must start with https://");
+            p.reject("service", "Unknown service.");
             return;
         }
         Services.Job job = "anthropic".equals(slot)
@@ -251,11 +249,11 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
 
     /** The service's list of models, as the service sends it (JSON text). */
     @ReactMethod
-    public void listModels(String slot, String customBase, Promise p) {
+    public void listModels(String slot, Promise p) {
         String key = KeyBox.load(getReactApplicationContext(), slot);
-        String root = Services.root(slot, customBase);
+        String root = Services.root(slot);
         if (key == null || root == null) {
-            p.reject("models", key == null ? "No key saved for this service." : "The web address must start with https://");
+            p.reject("models", key == null ? "No key saved for this service." : "Unknown service.");
             return;
         }
         new Thread(() -> {

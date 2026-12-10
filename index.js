@@ -1,5 +1,5 @@
 /**
- * SuperAgent: an AI (Claude, Mistral, OpenAI, Gemini and others) in a panel
+ * SuperAgent: an AI (Claude or Mistral) in a panel
  * beside the page.
  *
  * Three buttons, all without the plugin's full-screen view, so the page stays
@@ -29,6 +29,15 @@ AppRegistry.registerComponent(appName, () => App);
 AppRegistry.registerComponent('SuperAgentSheet', () => Sheet);
 
 PluginManager.init();
+
+// When the tablet tears the plugin down (state 5, destroyed), take the panel down with it, so
+// no dead window is left behind. Every state is logged, to learn what this firmware sends.
+PluginManager.registerPluginLifeListener({
+  onMsg(m) {
+    console.log('[SuperAgent] plugin state', m?.state);
+    if (m?.state === 5) Agent.hideSheet().catch(() => undefined);
+  },
+});
 
 // The plugin loads when the tablet starts: no book is open yet, so no saved book text is needed.
 flushBookText();
