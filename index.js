@@ -1,5 +1,5 @@
 /**
- * SuperAgent: an AI (Claude or Mistral) in a panel
+ * SuperAgent: an AI (Claude, ChatGPT, Gemini, Grok, Mistral or others) in a panel
  * beside the page.
  *
  * Three buttons, all without the plugin's full-screen view, so the page stays

@@ -32,7 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** What JavaScript can ask of the tablet: the sheet, the key, requests and files. */
 public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStream.Sink {
-    private static final String[] SLOTS = {"anthropic", "mistral"};
+    private static final String[] SLOTS = {"anthropic", "mistral", "openai", "gemini", "xai", "openrouter"};
     private final Map<String, Services.Job> running = new ConcurrentHashMap<>();
 
     AgentModule(ReactApplicationContext rc) {

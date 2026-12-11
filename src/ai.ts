@@ -253,11 +253,20 @@ function completionMessages(system: string, turns: Turn[], withTools: boolean): 
   return out;
 }
 
-/** Mistral takes at most this many pictures in one request, counting the whole conversation. */
-export const MISTRAL_PICTURES = 8;
+/** The start of a chat-completions request. Every service but Mistral sends token counts only when asked. */
+function completionBase(c: Choice): any {
+  const base: any = {model: c.model, stream: true};
+  if (c.service !== 'mistral') base.stream_options = {include_usage: true};
+  return base;
+}
 
-/** Keep only the newest `max` pictures; older ones become a short note, so the request is accepted. */
-function capPictures(messages: ChatMsg[], max: number): ChatMsg[] {
+/**
+ * Keep only the newest pictures the service accepts in one request (Mistral: 8,
+ * counting the whole conversation); older ones become a short note, so the request is accepted.
+ */
+function capPictures(messages: ChatMsg[], c: Choice): ChatMsg[] {
+  const max = service(c.service).maxPictures;
+  if (!max) return messages;
   let seen = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
@@ -282,7 +291,7 @@ export function chatRequest(chat: Chat, s: Settings, noMoreLookups = false): Req
     if (noMoreLookups) body.tool_choice = {type: 'none'};
     return {service: c.service, body};
   }
-  const body: any = {model: c.model, stream: true, messages: capPictures(completionMessages(system, chat.turns, true), MISTRAL_PICTURES), tools: asFunctions([...TOOLS, ...lookupTools(s.lookElsewhere)])};
+  const body: any = {...completionBase(c), messages: capPictures(completionMessages(system, chat.turns, true), c), tools: asFunctions([...TOOLS, ...lookupTools(s.lookElsewhere)])};
   if (noMoreLookups) body.tool_choice = 'none';
   return {service: c.service, body};
 }
@@ -300,7 +309,7 @@ export function makerRequest(s: Settings, system: string, chat: Chat, job: strin
   }
   const messages = completionMessages(system, chat.turns, false);
   add(messages, {role: 'user', content: [{type: 'text', text: job}]});
-  const body: any = {model: c.model, stream: true, messages: capPictures(messages, MISTRAL_PICTURES)};
+  const body: any = {...completionBase(c), messages: capPictures(messages, c)};
   if (format) body.response_format = {type: 'json_schema', json_schema: {name: 'page_template', schema: format.schema, strict: true}};
   return {service: c.service, body};
 }

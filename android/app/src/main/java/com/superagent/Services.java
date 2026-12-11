@@ -14,7 +14,7 @@ final class Services {
     }
 
     /** Services this version had once and dropped; their saved keys are removed. */
-    static final String[] RETIRED = {"openai", "gemini", "openrouter", "custom"};
+    static final String[] RETIRED = {"custom"};
 
     static boolean known(String slot) {
         return root(slot) != null;
@@ -27,6 +27,14 @@ final class Services {
                 return "https://api.anthropic.com/v1";
             case "mistral":
                 return "https://api.mistral.ai/v1";
+            case "openai":
+                return "https://api.openai.com/v1";
+            case "gemini":
+                return "https://generativelanguage.googleapis.com/v1beta/openai";
+            case "xai":
+                return "https://api.x.ai/v1";
+            case "openrouter":
+                return "https://openrouter.ai/api/v1";
             default:
                 return null;
         }

@@ -241,7 +241,7 @@ export function SettingsView({
       />
       {p(
         settings.model.service !== 'anthropic'
-          ? 'These only change how long Claude thinks; Mistral answers the same either way.'
+          ? `These only change how long Claude thinks; ${service(settings.model.service).short} answers the same either way.`
           : effortOf(settings) === 'high'
           ? 'Claude thinks longest before answering. Slower and costs more.'
           : effortOf(settings) === 'medium'

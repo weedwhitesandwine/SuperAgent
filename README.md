@@ -9,9 +9,13 @@ Move the panel by the bar along its top, resize it by the strip along its bottom
 It works with:
 
 - **Claude** (Anthropic)
+- **OpenAI** (the models behind ChatGPT)
+- **Google Gemini**
+- **xAI** (Grok)
 - **Mistral**
+- **OpenRouter**: one key for many companies' models, such as DeepSeek, Llama and Qwen
 
-You bring your own API key for each one you want to use. These two are the ones it has been tested with; earlier versions also offered OpenAI, Gemini, OpenRouter and other services, and keys saved for those are removed on update.
+You bring your own API key for each one you want to use. Claude and Mistral have been tested the most.
 
 ## What it does
 
@@ -45,12 +49,12 @@ Some things to try:
 
 ### Make it yours
 
-- **Two services, your choice of model.** Claude (Sonnet, Opus, Haiku) or any Mistral model that can read pictures. Pick one model for answers and another for making notebooks and templates. Mistral's list is read from Mistral with your key, so new models appear without updating the plugin.
+- **Your choice of service and model.** Claude (Sonnet, Opus, Haiku), or any model from the other services that can read pictures. Pick one model for answers and another for making notebooks and templates. The other services' lists are read from them with your key, so new models appear without updating the plugin.
 - **Quick, Balanced or Thorough.** How long Claude thinks before it answers.
 - **Your words.** Give it the names, projects and jargon you use, and it reads unusual words in your handwriting better.
 - **About you.** A few lines it always keeps in mind: your work, your level, how you like answers.
 - **The panel.** Where it first opens (left or right; narrow, half or wide), and small, medium or large text. After you move or resize it, it opens where you left it.
-- **What it costs.** Under each answer is roughly what it cost, with a running total for the chat. Claude's are in dollars, from Anthropic's list prices. Mistral's are counted in tokens, because its prices vary by model.
+- **What it costs.** Under each answer is roughly what it cost, with a running total for the chat. Claude's are in dollars, from Anthropic's list prices. The others are counted in tokens, because their prices vary by model.
 - **Your chats.** The last 30 are kept on the tablet. Reopen one and it carries on with the model it was using. Delete them one at a time or all at once.
 
 ## Install
@@ -69,7 +73,8 @@ Open SuperAgent for the first time inside a **notebook**, not a PDF or book: tap
 ## Choosing a model
 
 - **Claude:** Sonnet, Opus and Haiku are offered. **Quick / Balanced / Thorough** sets how long Claude thinks before it answers.
-- **Mistral:** SuperAgent lists the models Mistral offers. It leaves out those that, by Mistral's own description, can't read pictures or use tools. You can also type any model name.
+- **Other services:** SuperAgent lists the models the service offers and leaves out those that can't chat, read pictures or use tools, as far as the service says. You can also type any model name.
+- **Mistral** takes at most 8 pictures per question; with more pages attached, it sees the last 8.
 - **Pictures are required.** The page is sent as a picture, so the model must be able to read pictures (often called vision).
 - **Tools are needed for making.** Making notebooks and templates needs a model that can use tools.
 - **Quick / Balanced / Thorough** only affects Claude.
