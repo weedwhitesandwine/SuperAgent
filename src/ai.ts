@@ -254,7 +254,7 @@ function completionMessages(system: string, turns: Turn[], withTools: boolean): 
 }
 
 /** Mistral takes at most this many pictures in one request, counting the whole conversation. */
-const MISTRAL_PICTURES = 8;
+export const MISTRAL_PICTURES = 8;
 
 /** Keep only the newest `max` pictures; older ones become a short note, so the request is accepted. */
 function capPictures(messages: ChatMsg[], max: number): ChatMsg[] {

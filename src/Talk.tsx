@@ -2,16 +2,16 @@
 // the box to ask in.
 import React, {useEffect, useRef, useState} from 'react';
 import {Image, ScrollView, StyleSheet, TextInput, View} from 'react-native';
-import {STANDARD_STARTERS} from './ai';
-import {service, spentLabel} from './services';
-import {pageAttachment, whereNow} from './context';
+import {MISTRAL_PICTURES, STANDARD_STARTERS} from './ai';
+import {pagesCost, service, spentLabel} from './services';
+import {pageAttachment, pageCount, whereNow} from './context';
 import {canOpen, chatSpent, giveBackFocus, retry, saveAsNotebook, send, stopAnswer} from './conversation';
 import {notebookOnTemplate} from './maker';
 import {Markdown, plain, translationIn, unmarked} from './markdown';
 import {awake, Agent} from './native';
 import {hasStarter, notesKind, openFile} from './notebook';
 import {putOnPage} from './onpage';
-import {current, update} from './session';
+import {current, Origin, update} from './session';
 import {Attachment, Made, Settings, Turn} from './store';
 import {Button, Chip, Lines, Sizes, ui} from './ui';
 
@@ -75,7 +75,78 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
     }
   };
 
-  const unattach = (a: Attachment) => update({waiting: current().waiting.filter(w => w !== a)});
+  // ---- several pages at once: a range, or the whole notebook ----
+  const [range, setRange] = useState<{o: Origin; total: number; from: number; to: number} | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const chooseRange = async () => {
+    try {
+      await giveBackFocus();
+      const here = await whereNow();
+      const total = await pageCount(here);
+      if (!total) {
+        update({notice: {text: 'The tablet did not say how many pages this file has. Add pages one at a time with “+ This page”.'}});
+        return;
+      }
+      const from = Math.min(here.page, total - 1);
+      setRange({o: here, total, from, to: Math.min(total - 1, from + 4)});
+    } catch (e: any) {
+      update({notice: {text: `Could not read the file: ${e?.message ?? e}`}});
+    }
+  };
+
+  // Keep from ≤ to, both within the file, and at most MAX_PAGES apart.
+  const moveRange = (which: 'from' | 'to', by: number) => {
+    if (!range) return;
+    let {from, to} = range;
+    const last = range.total - 1;
+    if (which === 'from') {
+      from = Math.max(0, Math.min(last, from + by));
+      if (to < from) to = from;
+      if (to - from >= MAX_PAGES) to = from + MAX_PAGES - 1;
+    } else {
+      to = Math.max(0, Math.min(last, to + by));
+      if (from > to) from = to;
+      if (to - from >= MAX_PAGES) from = to - MAX_PAGES + 1;
+    }
+    setRange({...range, from, to});
+  };
+
+  const addRange = async (from: number, to: number) => {
+    const r = range;
+    if (!r || adding) return;
+    setRange(null);
+    setAdding(true);
+    try {
+      let waiting = current().waiting.map(w => (w.kind === 'page' ? {...w, picked: true} : w));
+      const otherFiles = waiting.some(w => w.kind === 'page' && w.file && w.file !== r.o.file);
+      const name = (r.o.file.split('/').pop() || '').replace(/\.[^.]+$/, '');
+      const wanted: number[] = [];
+      for (let p = from; p <= to; p++) if (!waiting.some(w => w.kind === 'page' && w.file === r.o.file && w.page === p)) wanted.push(p);
+      for (let i = 0; i < wanted.length; i++) {
+        update({notice: {text: `Getting page ${wanted[i] + 1} (${i + 1} of ${wanted.length})…`}});
+        const a = {...(await pageAttachment({...r.o, page: wanted[i]})), picked: true};
+        if (otherFiles) a.label += ' · ' + name;
+        waiting = [...waiting, a];
+        update({waiting});
+      }
+      const pages = waiting.filter(w => w.kind === 'page').length;
+      const already = to - from + 1 - wanted.length;
+      const parts = [wanted.length ? `${wanted.length} page${wanted.length === 1 ? '' : 's'} added.` : 'Those pages were already attached.'];
+      if (wanted.length && already) parts.push(`${already} ${already === 1 ? 'was' : 'were'} already attached.`);
+      if (settings.model.service === 'mistral' && pages > MISTRAL_PICTURES)
+        parts.push(`Mistral looks at no more than ${MISTRAL_PICTURES} page pictures per question, so only the last ${MISTRAL_PICTURES} will be seen${r.o.app === 'DOC' ? ' (the text of every page still goes)' : ''}.`);
+      const cost = pagesCost(settings.model, pages);
+      if (cost && pages > 1) parts.push(`Showing ${pages} pages costs ${cost} for each question you ask with them, on top of the answer.`);
+      update({origin: r.o, notice: {text: parts.join(' ')}});
+    } catch (e: any) {
+      update({notice: {text: `Could not get the pages: ${e?.message ?? e}`}});
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const unattach = (group: Attachment[]) => update({waiting: current().waiting.filter(w => !group.includes(w))});
 
   return (
     <View style={s.fill}>
@@ -147,11 +218,36 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
             <Chip label="✕" z={z} onPress={() => update({notice: null})} />
           </View>
         )}
+        {range ? (
+          <View style={[s.card, {padding: z.pad * 0.6, marginBottom: z.pad * 0.5}]}>
+            <Lines style={{fontSize: z.small, color: '#000', marginBottom: z.pad * 0.4}}>
+              Which pages? This {range.o.app === 'NOTE' ? 'notebook' : 'document'} has {range.total}. Up to {MAX_PAGES} at a time.
+            </Lines>
+            <View style={[ui.wrap, {alignItems: 'center'}]}>
+              <Lines style={{fontSize: z.body, color: '#000', marginRight: 10, marginBottom: 10}}>From</Lines>
+              <Chip label="−" z={z} onPress={() => moveRange('from', -1)} />
+              <Lines style={{fontSize: z.body, fontWeight: 'bold', color: '#000', marginRight: 10, marginBottom: 10, minWidth: z.body * 1.5, textAlign: 'center'}}>{range.from + 1}</Lines>
+              <Chip label="+" z={z} onPress={() => moveRange('from', 1)} />
+              <Lines style={{fontSize: z.body, color: '#000', marginLeft: 6, marginRight: 10, marginBottom: 10}}>to</Lines>
+              <Chip label="−" z={z} onPress={() => moveRange('to', -1)} />
+              <Lines style={{fontSize: z.body, fontWeight: 'bold', color: '#000', marginRight: 10, marginBottom: 10, minWidth: z.body * 1.5, textAlign: 'center'}}>{range.to + 1}</Lines>
+              <Chip label="+" z={z} onPress={() => moveRange('to', 1)} />
+            </View>
+            <View style={ui.wrap}>
+              <Chip label={range.to === range.from ? `Add page ${range.from + 1}` : `Add ${range.to - range.from + 1} pages`} z={z} on onPress={() => addRange(range.from, range.to)} />
+              {range.total > 1 && range.total <= MAX_PAGES ? (
+                <Chip label={range.o.app === 'NOTE' ? 'Whole notebook' : 'Whole document'} z={z} onPress={() => addRange(0, range.total - 1)} />
+              ) : null}
+              <Chip label="Cancel" z={z} onPress={() => setRange(null)} />
+            </View>
+          </View>
+        ) : null}
         <View style={ui.wrap}>
-          {st.waiting.map((a, i) => (
-            <Chip key={i} label={a.label} z={z} on onRemove={() => unattach(a)} />
+          {chipGroups(st.waiting).map((g, i) => (
+            <Chip key={i} label={groupLabel(g)} z={z} on onRemove={() => unattach(g)} />
           ))}
-          {st.origin && <Chip label="+ This page" z={z} onPress={addPage} />}
+          {st.origin && !adding && !range && <Chip label="+ This page" z={z} onPress={addPage} />}
+          {st.origin && !adding && !range && <Chip label="+ Pages…" z={z} onPress={chooseRange} />}
         </View>
         <View style={s.askRow}>
           <TextInput
@@ -171,6 +267,26 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
   );
 }
 
+/** Pages added at once: at most this many, so a question can't quietly cost a lot. */
+const MAX_PAGES = 20;
+
+/** Attachments as chips: pages picked one after another from the same file share one chip. */
+function chipGroups(list: Attachment[]): Attachment[][] {
+  const out: Attachment[][] = [];
+  for (const a of list) {
+    const g = out[out.length - 1];
+    const prev = g?.[g.length - 1];
+    if (prev && a.kind === 'page' && prev.kind === 'page' && a.picked && prev.picked && a.file && a.file === prev.file && a.page === (prev.page ?? -2) + 1) g.push(a);
+    else out.push([a]);
+  }
+  return out;
+}
+
+function groupLabel(g: Attachment[]): string {
+  if (g.length === 1) return g[0].label;
+  return g[0].label.replace(/^Page \d+/, `Pages ${(g[0].page ?? 0) + 1}–${(g[g.length - 1].page ?? 0) + 1}`);
+}
+
 /** The lasso a reply answers, so "Put on page" can place it under that writing. */
 function lassoBefore(turns: Turn[], i: number): Attachment | undefined {
   for (let j = i - 1; j >= 0; j--) {
@@ -188,7 +304,7 @@ function TurnView({t, z, saveAs, last, canPut, near}: {t: Turn; z: Sizes; saveAs
     const others = t.attached.filter(a => a.kind !== 'writing');
     return (
       <View style={[s.question, {padding: z.pad * 0.7, marginTop: z.pad}]}>
-        {others.length > 0 && <Lines style={{fontSize: z.small * 0.9, color: '#000', marginBottom: 4}}>with {others.map(a => a.label).join(' · ')}</Lines>}
+        {others.length > 0 && <Lines style={{fontSize: z.small * 0.9, color: '#000', marginBottom: 4}}>with {chipGroups(others).map(groupLabel).join(' · ')}</Lines>}
         {writing?.picture ? <Image source={{uri: 'file://' + writing.picture}} style={s.writing} resizeMode="contain" fadeDuration={0} /> : null}
         {t.text || !writing ? <Lines style={{fontSize: z.body, color: '#000'}}>{t.text || 'What do you make of this?'}</Lines> : null}
         {t.text ? (

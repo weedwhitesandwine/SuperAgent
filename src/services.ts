@@ -84,6 +84,17 @@ const CLAUDE_PRICES: Record<string, [number, number, number]> = {
   'claude-haiku-5-5': [0.1, 0.5, 0.01],
 };
 
+/**
+ * Roughly what showing `pages` page pictures adds to each question, in words:
+ * a page picture is about 2,500 tokens of input. Empty when the price isn't known.
+ */
+export function pagesCost(c: Choice, pages: number): string {
+  const p = c.service === 'anthropic' ? CLAUDE_PRICES[c.model] : undefined;
+  if (!p) return '';
+  const usd = (pages * 2500 * p[0]) / 1e6;
+  return usd < 0.005 ? 'under $0.01' : `about $${usd.toFixed(2)}`;
+}
+
 /** What one request cost. */
 export function spentOn(c: Choice, u: Usage | undefined): Spent | undefined {
   if (!u) return undefined;

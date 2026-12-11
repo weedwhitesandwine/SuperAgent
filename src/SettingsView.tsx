@@ -2,7 +2,7 @@
 // things, how the panel sits, quick questions and a note about you.
 import React, {useEffect, useState} from 'react';
 import {ScrollView, StyleSheet, TextInput, View} from 'react-native';
-import {effortOf, STANDARD_STARTERS} from './ai';
+import {effortOf, STANDARD_STARTERS, Starter} from './ai';
 import {bookTextSize, flushBookText} from './library';
 import {Agent} from './native';
 import {CLAUDE_MODELS, Choice, firstChoice, modelName, service, ServiceId, SERVICES, usableModels} from './services';
@@ -30,8 +30,6 @@ export function SettingsView({
   const [about, setAbout] = useState(settings.aboutMe);
   const [words, setWords] = useState(settings.glossary);
   const [sure, setSure] = useState(false);
-  const [newLabel, setNewLabel] = useState('');
-  const [newAsk, setNewAsk] = useState('');
   const [loading, setLoading] = useState<ServiceId | null>(null);
   // Messages show in the panel: the tablet's pop-up messages appear behind it.
   const [msg, setMsg] = useState('');
@@ -116,15 +114,6 @@ export function SettingsView({
     delete k[id];
     onKeys(k);
   };
-
-  const addStarter = async () => {
-    if (!newLabel.trim() || !newAsk.trim()) return;
-    await change({starters: [...starters, {label: newLabel.trim(), ask: newAsk.trim()}]});
-    setNewLabel('');
-    setNewAsk('');
-  };
-
-  const dropStarter = (i: number) => change({starters: starters.filter((_, j) => j !== i)});
 
   const clearChats = async () => {
     if (!sure) {
@@ -291,36 +280,7 @@ export function SettingsView({
 
       {h('Quick questions')}
       {p('Shown on a new chat. Tap one to ask it at once.')}
-      {starters.map((x, i) => (
-        <View key={i} style={[s.starter, {paddingVertical: z.pad * 0.4}]}>
-          <View style={{flex: 1, marginRight: 10}}>
-            <Lines style={{fontSize: z.small, fontWeight: 'bold', color: '#000'}}>{x.label}</Lines>
-            <Lines style={{fontSize: z.small, color: '#000'}} numberOfLines={2}>
-              {x.ask}
-            </Lines>
-          </View>
-          <Chip label="Remove" z={z} onPress={() => dropStarter(i)} />
-        </View>
-      ))}
-      <TextInput
-        value={newLabel}
-        onChangeText={setNewLabel}
-        placeholder="Name, e.g. Translate"
-        placeholderTextColor="#555"
-        style={[s.input, s.flat, {fontSize: z.body, padding: z.pad * 0.5, marginTop: z.pad * 0.6}]}
-      />
-      <TextInput
-        value={newAsk}
-        onChangeText={setNewAsk}
-        placeholder="The question, e.g. Translate this into French."
-        placeholderTextColor="#555"
-        multiline
-        style={[s.input, s.flat, {fontSize: z.body, padding: z.pad * 0.5, marginTop: 10, minHeight: z.body * 3, textAlignVertical: 'top'}]}
-      />
-      <View style={[s.row, {marginTop: 10}]}>
-        <Button label="Add" onPress={addStarter} z={z} disabled={!newLabel.trim() || !newAsk.trim()} />
-        {settings.starters ? <Button label="Back to the standard ones" onPress={() => change({starters: null})} z={z} style={{marginLeft: 12}} /> : null}
-      </View>
+      <StarterList z={z} list={starters} standard={!settings.starters} onChange={l => change({starters: l})} />
 
       {h('About you')}
       {p('Anything the AI should always know: your work, your level, how you like answers. Optional.')}
@@ -475,6 +435,52 @@ function ModelPicker({
           )}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** The quick questions: each can be removed, new ones added, and the standard ones brought back. */
+function StarterList({z, list, standard, onChange}: {z: Sizes; list: Starter[]; standard: boolean; onChange: (l: Starter[] | null) => void}) {
+  const [label, setLabel] = useState('');
+  const [ask, setAsk] = useState('');
+  const add = () => {
+    if (!label.trim() || !ask.trim()) return;
+    onChange([...list, {label: label.trim(), ask: ask.trim()}]);
+    setLabel('');
+    setAsk('');
+  };
+  return (
+    <View>
+      {list.map((x, i) => (
+        <View key={i} style={[s.starter, {paddingVertical: z.pad * 0.4}]}>
+          <View style={{flex: 1, marginRight: 10}}>
+            <Lines style={{fontSize: z.small, fontWeight: 'bold', color: '#000'}}>{x.label}</Lines>
+            <Lines style={{fontSize: z.small, color: '#000'}} numberOfLines={2}>
+              {x.ask}
+            </Lines>
+          </View>
+          <Chip label="Remove" z={z} onPress={() => onChange(list.filter((_, j) => j !== i))} />
+        </View>
+      ))}
+      <TextInput
+        value={label}
+        onChangeText={setLabel}
+        placeholder="Name, e.g. Translate"
+        placeholderTextColor="#555"
+        style={[s.input, s.flat, {fontSize: z.body, padding: z.pad * 0.5, marginTop: z.pad * 0.6}]}
+      />
+      <TextInput
+        value={ask}
+        onChangeText={setAsk}
+        placeholder="The question, e.g. Translate this into French."
+        placeholderTextColor="#555"
+        multiline
+        style={[s.input, s.flat, {fontSize: z.body, padding: z.pad * 0.5, marginTop: 10, minHeight: z.body * 3, textAlignVertical: 'top'}]}
+      />
+      <View style={[s.row, {marginTop: 10}]}>
+        <Button label="Add" onPress={add} z={z} disabled={!label.trim() || !ask.trim()} />
+        {!standard ? <Button label="Back to the standard ones" onPress={() => onChange(null)} z={z} style={{marginLeft: 12}} /> : null}
+      </View>
     </View>
   );
 }

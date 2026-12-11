@@ -54,7 +54,16 @@ export async function whereAmI(app: 'NOTE' | 'DOC'): Promise<Origin> {
   return {app, file, page};
 }
 
-/** The page on screen as a picture; for documents, its text too. */
+/** How many pages the file on screen has, or null if the tablet won't say. */
+export async function pageCount(o: Origin): Promise<number | null> {
+  const n =
+    o.app === 'NOTE'
+      ? await maybe<number>(PluginFileAPI.getNoteTotalPageNum(o.file), 'page count')
+      : await maybe<number>(PluginDocAPI.getCurrentTotalPages(), 'page count');
+  return typeof n === 'number' && n > 0 ? n : null;
+}
+
+/** A page of the file on screen as a picture; for documents, its text too. */
 export async function pageAttachment(o: Origin): Promise<Attachment> {
   const name = `page-${stamp()}.png`;
   const png = (await picturesDir()) + name;
