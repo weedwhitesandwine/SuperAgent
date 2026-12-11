@@ -209,7 +209,8 @@ final class SheetWindow {
         h = Math.max(minH(dm), Math.min(dm.heightPixels, h));
         int x = Math.max(0, Math.min(dm.widthPixels - w, sp.getInt("x", defX)));
         int y = Math.max(0, Math.min(dm.heightPixels - h, sp.getInt("y", defY)));
-        Bubble.hide(context);
+        // The pen may still be on the bubble that was just tapped: leave ink as it is.
+        Bubble.remove(context);
         return show(context, component, x, y, w, h);
     }
 

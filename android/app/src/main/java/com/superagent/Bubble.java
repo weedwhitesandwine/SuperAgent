@@ -52,7 +52,7 @@ final class Bubble {
 
     /** Show the bubble at x,y (screen pixels); size is its diameter. UI thread. */
     static boolean show(Context ctx, String iconPath, int size, int x, int y, Actions actions) {
-        hide(ctx);
+        remove(ctx);
         Context app = ctx.getApplicationContext();
         WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
         Bitmap icon = null;
@@ -99,8 +99,19 @@ final class Bubble {
         return true;
     }
 
-    /** Take the bubble down. UI thread. */
+    /** Take the bubble down and switch the page's ink back on. UI thread. */
     static void hide(Context ctx) {
+        if (view != null) {
+            remove(ctx);
+            PenGuard.release(false);
+        }
+    }
+
+    /**
+     * Take the bubble down, leaving the ink as it is: the panel is opening where
+     * the pen is, or a new bubble replaces this one.
+     */
+    static void remove(Context ctx) {
         View v = view;
         view = null;
         params = null;
@@ -111,7 +122,6 @@ final class Bubble {
         } catch (Throwable t) {
             // already gone
         }
-        PenGuard.release(false);
     }
 
     /** The round face: draws itself and handles tap, drag and hold. */
@@ -197,7 +207,9 @@ final class Bubble {
                 }
                 case MotionEvent.ACTION_UP:
                     ui.removeCallbacks(hold);
-                    PenGuard.penLeft();
+                    // The pen usually stays hovering over the bubble after it lifts:
+                    // keep ink off until it moves away (hover exit) or the safety spell ends.
+                    PenGuard.penOver();
                     if (held) return true;
                     if (dragging) actions.moved(p.x, p.y);
                     else actions.open();
