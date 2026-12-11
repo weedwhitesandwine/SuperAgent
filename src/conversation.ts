@@ -222,7 +222,7 @@ export function canOpen(path: string): boolean {
   return !path.endsWith('.md');
 }
 
-/** An answer, as it is, into new notes (a notebook, Markdown or text, as set in Settings). */
+/** An answer, as it is, into new notes (a notebook, Markdown, text or a PDF, as set in Settings). */
 export async function saveAsNotebook(text: string): Promise<void> {
   const chat = current().chat;
   const heading = /^#{1,3}\s+(.+)$/m.exec(text)?.[1]?.replace(/[*_`]/g, '').trim();

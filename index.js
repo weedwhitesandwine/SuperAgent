@@ -90,21 +90,36 @@ async function pressed(id) {
     const res = await PluginCommAPI.getCurrentFilePath();
     const path = (res && res.result) || '';
     const here = await whereAmI(path.toLowerCase().endsWith('.note') ? 'NOTE' : 'DOC');
-    if (!sameConversation(here) && !current().running) update({chat: null, notice: null});
+    // Things attached by hand and not yet asked about (pages, lassos, selections,
+    // perhaps from several files) keep the conversation going in any file.
+    const pending = current().waiting.some(w => w.picked || w.kind === 'lasso' || w.kind === 'selection');
+    if (!sameConversation(here) && !pending && !current().running) update({chat: null, notice: null});
     // Saved text of a book that is no longer open goes now (the plugin can't see a book close).
     if (!current().running) flushBookText(here.file);
 
-    let waiting = [];
-    if (id === TOOLBAR) waiting = [await pageAttachment(here)];
-    else if (id === LASSO) waiting = [await lassoAttachment()];
+    // In the same conversation, what is already attached stays: pages added
+    // with "+ This page", earlier lassos and selections. A new one joins them.
+    // (Only the page that came along by itself gives way to a lasso or selection.)
+    const same = pending || sameConversation(here) || (current().chat === null && current().origin?.file === here.file);
+    const kept = same ? current().waiting : [];
+    let added;
+    if (id === TOOLBAR) {
+      const onScreen = kept.some(w => w.kind === 'page' && w.picked && w.file === here.file && w.page === here.page);
+      added = onScreen ? [] : [await pageAttachment(here)];
+    } else if (id === LASSO) added = [await lassoAttachment()];
     else if (id === SELECTION) {
       const sel = await selectionAttachment();
       if (!sel) {
         await tell('Select some text first.');
         return;
       }
-      waiting = [sel];
+      added = [sel];
     }
+    const base = kept.filter(w => w.kind !== 'page' || w.picked);
+    const waiting = [...base, ...added];
+    // Several lassos: number their chips so they can be told apart.
+    const lassos = waiting.filter(w => w.kind === 'lasso');
+    if (lassos.length > 1) lassos.forEach((w, i) => (w.label = `Lassoed ${i + 1}`));
     update({origin: here, waiting});
     // Making notebooks while a PDF is open needs a blank starter notebook, which
     // can only be created from inside the Notes app: make it now if needed.

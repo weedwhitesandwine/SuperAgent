@@ -347,7 +347,7 @@ export async function makeNotebook(title: string, md: string, progress?: (m: str
 
 /**
  * Notes from Markdown, in the format chosen in Settings: a typed notebook, a
- * Markdown file or a plain text file, saved in INBOX. Returns the file's path.
+ * Markdown file, a plain text file or a PDF, saved in INBOX. Returns the file's path.
  */
 export async function saveNotes(title: string, md: string, progress?: (m: string) => void): Promise<string> {
   const as = (await loadSettings()).notesAs ?? 'note';
@@ -355,6 +355,11 @@ export async function saveNotes(title: string, md: string, progress?: (m: string
   progress?.('Saving…');
   await Agent.makeDir(INBOX);
   const path = await freePath(INBOX, title, as);
+  if (as === 'pdf') {
+    // The notebook's layout pieces, at sizes for a 540 × 720 pt page.
+    await Agent.makePdf(path, JSON.stringify(pieces(title, md.trim(), 12, 16)));
+    return path;
+  }
   const body = md.trim();
   // The AI is asked not to repeat the title as the first heading, so it goes on top here.
   const text = as === 'md' ? `# ${title}\n\n${body}\n` : `${title}\n\n${plain(body)}\n`;
@@ -364,7 +369,7 @@ export async function saveNotes(title: string, md: string, progress?: (m: string
 
 /** What a saved file is, for the cards and messages that mention it. */
 export function notesKind(path: string): string {
-  return path.endsWith('.md') ? 'Markdown file' : path.endsWith('.txt') ? 'text file' : 'notebook';
+  return path.endsWith('.md') ? 'Markdown file' : path.endsWith('.txt') ? 'text file' : path.endsWith('.pdf') ? 'PDF' : 'notebook';
 }
 
 export async function openFile(path: string): Promise<void> {

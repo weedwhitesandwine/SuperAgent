@@ -105,8 +105,8 @@ export type Settings = {
 
 export type TextSize = 'small' | 'medium' | 'large';
 
-/** Notes made from an answer: a typed notebook, a Markdown file or a plain text file. */
-export type NotesFormat = 'note' | 'md' | 'txt';
+/** Notes made from an answer: a typed notebook, a Markdown file, a plain text file or a PDF. */
+export type NotesFormat = 'note' | 'md' | 'txt' | 'pdf';
 
 /** The text size in use. */
 export function textSizeOf(s: Settings): TextSize {

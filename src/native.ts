@@ -36,6 +36,8 @@ interface AgentNative {
   /** Take an answer this plugin copied off the clipboard; true if one was there. */
   clearClipboard(): Promise<boolean>;
   exists(path: string): Promise<boolean>;
+  /** Write notes (laid-out pieces, as JSON) as a PDF. */
+  makePdf(path: string, piecesJson: string): Promise<boolean>;
   /** Open a .txt the plugin made in the tablet's text reader. */
   openText(path: string): Promise<boolean>;
   /** Switch the tablet's pen ink on the page back on. */

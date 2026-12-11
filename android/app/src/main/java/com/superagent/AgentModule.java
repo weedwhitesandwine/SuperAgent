@@ -580,6 +580,24 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
      * The SDK's openFile takes notebooks and documents only; the Files app opens
      * a .txt this way: VIEW TxtActivity with the path in "file_path" (Chauvet 3.31).
      */
+    /** Write notes (laid-out pieces, as JSON) as a PDF; only where this plugin may write. */
+    @ReactMethod
+    public void makePdf(String path, String piecesJson, Promise p) {
+        new Thread(() -> {
+            try {
+                File f = writable(path, false);
+                if (!f.getName().toLowerCase().endsWith(".pdf")) throw new IllegalArgumentException("Not a PDF: " + path);
+                File dir = f.getParentFile();
+                //noinspection ResultOfMethodCallIgnored
+                if (dir != null) dir.mkdirs();
+                NotesPdf.write(f, piecesJson);
+                p.resolve(true);
+            } catch (Exception e) {
+                p.reject("pdf", e.getMessage());
+            }
+        }, "SuperAgent-pdf").start();
+    }
+
     @ReactMethod
     public void openText(String path, Promise p) {
         try {

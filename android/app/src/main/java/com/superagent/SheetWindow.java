@@ -64,6 +64,8 @@ final class SheetWindow {
     private static WindowManager.LayoutParams params;
     private static ReactInstanceManager engine;
     private static final Runnable nap = SheetWindow::napIfHidden;
+    /** SuperAgent woke while another plugin's full-screen view was up (see show). */
+    private static boolean wokeOverAnother = false;
     /** Jobs (an answer, a notebook being made) that must finish even with the sheet closed. */
     private static int holds = 0;
 
@@ -365,11 +367,17 @@ final class SheetWindow {
         engine = rim;
         if (rim.getLifecycleState() != LifecycleState.RESUMED) {
             // Usually the tablet has already woken the plugin for the button press.
-            // Waking it here marks the main thread as this plugin's, as the tablet
-            // does itself; the mark comes off when the plugin sleeps (napIfHidden)
-            // or another plugin's full-screen view takes the thread over.
+            // Waking it here (from the bubble) runs the tablet's own wake-up
+            // listener, which marks the main thread as this plugin's, as it does
+            // for every plugin. If another plugin's full-screen view is up, its
+            // mark is replaced: the tablet keeps one mark per thread, the last
+            // plugin to wake owns it. SuperAgent then stays awake until that
+            // plugin closes (see napIfHidden), so the tablet's sleep step never
+            // leaves that plugin with no mark at all.
+            String before = markOnThisThread();
+            wokeOverAnother = before != null && !before.isEmpty() && !OWN_ID.equals(before);
             rim.onHostResume(rc.getCurrentActivity());
-            Log.i(TAG, "sheet: React instance resumed");
+            Log.i(TAG, "sheet: React instance resumed" + (wokeOverAnother ? " over another plugin's full-screen view" : ""));
         }
 
         // The sheet takes the input focus only while it is being used, and gives
@@ -661,12 +669,17 @@ final class SheetWindow {
             // carries. If another plugin's full-screen view is up, that mark is
             // its own: wait until it has gone, then sleep.
             String id = markOnThisThread();
-            if (id != null && !id.isEmpty() && !OWN_ID.equals(id)) {
+            boolean other = id != null && !id.isEmpty() && !OWN_ID.equals(id);
+            // Woken over another plugin's full-screen view, the main thread carries
+            // this plugin's mark until that plugin closes (its own sleep clears it).
+            boolean overOther = wokeOverAnother && OWN_ID.equals(id);
+            if (other || overOther) {
                 Log.i(TAG, "sheet: another plugin is open; sleeping later");
                 ui.removeCallbacks(nap);
                 ui.postDelayed(nap, NAP_DELAY_MS);
                 return;
             }
+            wokeOverAnother = false;
             rim.onHostPause();
             Log.i(TAG, "sheet: React instance paused");
         }

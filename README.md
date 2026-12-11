@@ -28,7 +28,7 @@ You bring your own API key for each one you want to use. These two are the ones 
 
 ### Make
 
-- **Notes.** Ask for notes, a study sheet, a summary or a checklist and it writes them into `INBOX`. **Save as notebook** does the same with any answer. Settings → **Notes are saved as** picks the format: a typed notebook (`.note`) you can write on, a Markdown file (`.md`) for Obsidian and other apps, or plain text (`.txt`).
+- **Notes.** Ask for notes, a study sheet, a summary or a checklist and it writes them into `INBOX`. **Save as notebook** does the same with any answer. Settings → **Notes are saved as** picks the format: a typed notebook (`.note`) you can write on, a Markdown file (`.md`) for Obsidian and other apps, plain text (`.txt`) or a PDF.
 - **Page templates.** Ask for a weekly planner, a habit tracker, a meeting page, Cornell notes or dotted paper, and it draws a template sized for your Supernote. It appears with the Supernote's own templates, under Customization.
 - **Text on the page.** **Put on page** places an answer in your note as a text box, under what you lassoed. A translation can go on the page on its own.
 - **Copy.** Any answer can be copied.

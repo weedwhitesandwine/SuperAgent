@@ -180,7 +180,7 @@ function lassoBefore(turns: Turn[], i: number): Attachment | undefined {
   return undefined;
 }
 
-const SAVE_LABEL = {note: 'Save as notebook', md: 'Save as Markdown', txt: 'Save as text'};
+const SAVE_LABEL = {note: 'Save as notebook', md: 'Save as Markdown', txt: 'Save as text', pdf: 'Save as PDF'};
 
 function TurnView({t, z, saveAs, last, canPut, near}: {t: Turn; z: Sizes; saveAs: string; last: boolean; canPut: boolean; near?: Attachment}) {
   if (t.role === 'user') {

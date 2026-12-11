@@ -63,6 +63,8 @@ export function effortOf(s: Settings): Effort {
   return s.effort ?? (s.thorough ? 'high' : 'low');
 }
 
+const NOTES_AS = {note: 'typed notebooks (.note)', md: 'Markdown files (.md)', txt: 'plain text files (.txt)', pdf: 'PDFs'};
+
 function systemText(s: Settings, c: Choice): string {
   const who = c.service === 'anthropic' ? 'Claude' : 'an AI assistant';
   const parts = [
@@ -70,6 +72,7 @@ function systemText(s: Settings, c: Choice): string {
     'Pictures you are shown are the page on screen or pages the person attached (often handwriting, sometimes a document page) or a question the person wrote by hand. Read handwriting carefully; if a word is unclear, give your best reading and say it is uncertain rather than guessing silently.',
     'Your answer is read on a black-and-white e-ink screen about half the tablet wide. Keep answers as short as the question allows. Use plain Markdown: short paragraphs, headings, lists and bold. Avoid tables wider than three columns, emoji and images.',
     'You can make typed notebooks and page templates on the tablet with your tools, but only when the person asks for a notebook or a template. Write everything else (essays, summaries, letters, plans) in your answer. After making something, say in a sentence what you made.',
+    `The person has chosen to keep notes as ${NOTES_AS[s.notesAs ?? 'note']}: make_notebook saves them that way, in INBOX. When you tell them what you made, call it that.`,
     'When you translate something, put the translation itself between <translation> and </translation> tags, each on its own line: only the translated text, exactly as it should appear on the page (no reading aids, notes or labels inside). Everything else in your answer stays outside the tags. Use the tags only for translations. They are hidden from the person, who can then put just the translation on the page.',
     lookupGuide(s.lookElsewhere),
   ];

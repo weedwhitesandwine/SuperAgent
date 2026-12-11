@@ -231,13 +231,15 @@ export function SettingsView({
         z={z}
         value={settings.notesAs ?? 'note'}
         onPick={v => change({notesAs: v})}
-        options={[{v: 'note', label: 'Notebook'}, {v: 'md', label: 'Markdown'}, {v: 'txt', label: 'Text'}]}
+        options={[{v: 'note', label: 'Notebook'}, {v: 'md', label: 'Markdown'}, {v: 'txt', label: 'Text'}, {v: 'pdf', label: 'PDF'}]}
       />
       {p(
         (settings.notesAs ?? 'note') === 'md'
           ? 'Notes the AI makes, and answers you save, become Markdown files (.md) in INBOX: easy to use in Obsidian and other apps. This Supernote may not open them yet.'
           : settings.notesAs === 'txt'
           ? 'Notes the AI makes, and answers you save, become plain text files (.txt) in INBOX, which open on this Supernote and anywhere else.'
+          : settings.notesAs === 'pdf'
+          ? 'Notes the AI makes, and answers you save, become PDFs in INBOX, shaped like this screen: you can write on them here and open them anywhere.'
           : 'Notes the AI makes, and answers you save, become typed notebooks (.note) in INBOX that you can write on.',
       )}
 
