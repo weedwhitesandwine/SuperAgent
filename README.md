@@ -16,16 +16,17 @@ You bring your own API key for each one you want to use. These two are the ones 
 ### Ask
 
 - **About the page.** The panel is shown the page on screen as a picture (for PDFs and books, its text too), so it reads handwriting, diagrams and print alike.
+- **About several pages.** Tap **+ This page**, turn to the next page, tap it again, and so on: every page you add goes with your question, even from different files.
 - **About part of a page.** Lasso something in a note or a PDF and choose **Ask AI**, or select text in a PDF or book and choose **Ask AI**. Links you lasso go along too, so the AI can follow one to the notebook page it leads to.
 - **By hand.** Write your question with the pen on the panel's writing pad instead of typing.
 - **About a whole book.** In a PDF or book it can search every page for a word or phrase and read the pages it needs, not only the one on screen.
-- **About your other notebooks.** "What did I write about the budget last week?" It can find your notebooks by name, open them and read their pages. Settings → **Other notebooks** switches this off.
+- **About your other notebooks.** "What did I write about the budget last week?" With Settings → **Other notebooks** switched on, it can find your notebooks by name, open them and read their pages. It is off until you switch it on.
 - **With one tap.** A new chat offers ready-made questions: Summarise, Explain, Type it up, Action items, Check it, Make notes. Edit, add or remove them in Settings.
 - **Again.** **Reuse question** under anything you asked puts it back in the box, to change or send again.
 
 ### Make
 
-- **Typed notebooks.** Ask for notes, a study sheet, a summary or a checklist and it writes a typed notebook into `INBOX`, ready to open. **Save as notebook** does the same with any answer.
+- **Notes.** Ask for notes, a study sheet, a summary or a checklist and it writes them into `INBOX`. **Save as notebook** does the same with any answer. Settings → **Notes are saved as** picks the format: a typed notebook (`.note`) you can write on, a Markdown file (`.md`) for Obsidian and other apps, or plain text (`.txt`).
 - **Page templates.** Ask for a weekly planner, a habit tracker, a meeting page, Cornell notes or dotted paper, and it draws a template sized for your Supernote. It appears with the Supernote's own templates, under Customization.
 - **Text on the page.** **Put on page** places an answer in your note as a text box, under what you lassoed. A translation can go on the page on its own.
 - **Copy.** Any answer can be copied.
@@ -75,10 +76,10 @@ Open SuperAgent for the first time inside a **notebook**, not a PDF or book: tap
 
 - **Keys are encrypted on the tablet.** Each key is encrypted with a key held by Android's protected key store, so a copy of the tablet's files is not enough to read it. All plugins run inside the same Supernote plugin app, though, so another plugin you install could in principle reach it: install plugins you trust, and set a spending limit on each API key at its service. A key is only ever sent to its own service, at that service's fixed address. Settings shows only the last four characters.
 - **What is sent:** questions, and the pages or text you attach, go from the Supernote straight to the service you chose. Nothing goes anywhere else.
-- **Other notebooks.** When a question needs it, the AI can find and open your other notebooks and read their pages. Settings → **Other notebooks** switches that off, so it sees only what you attach and the PDF or book that is open.
+- **Other notebooks.** Off at first: the AI sees only what you attach and the PDF or book that is open. Switch on Settings → **Other notebooks** and, when a question needs it, the AI can find and open your other notebooks and read their pages.
 - **Chats stay on the tablet.** They and their pictures are saved only on the tablet, in the plugin's private storage, where they survive plugin updates. Pictures that belong to no chat are cleared after a day.
 - **Clearing up.** Settings → **Delete all chats** removes every chat and its pictures, and an answer SuperAgent left on the clipboard. The plugin never touches the tablet's own system log, which belongs to the tablet and every app on it.
-- **Files.** The plugin writes and deletes files only in its own folders, `MyStyle/Plugins/SuperAgent` and the new notebooks it puts in `INBOX`; anything else is refused.
+- **Files.** The plugin writes and deletes files only in its own folders, `MyStyle/Plugins/SuperAgent` and the new notes it puts in `INBOX`; anything else is refused.
 
 ## Battery
 

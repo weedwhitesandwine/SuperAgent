@@ -2,7 +2,9 @@ package com.superagent;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.WindowManager;
@@ -547,6 +549,27 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
             for (String n : names) a.pushString(n);
         }
         p.resolve(a);
+    }
+
+    /**
+     * Open a text file the plugin made (in INBOX) in the tablet's text reader.
+     * The SDK's openFile takes notebooks and documents only; the Files app opens
+     * a .txt this way: VIEW TxtActivity with the path in "file_path" (Chauvet 3.31).
+     */
+    @ReactMethod
+    public void openText(String path, Promise p) {
+        try {
+            File f = writable(path, false); // only files in places this plugin writes
+            if (!f.getName().toLowerCase().endsWith(".txt") || !f.isFile()) throw new IllegalArgumentException("Not a text file: " + path);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setComponent(new ComponentName("com.supernote.document", "com.supernote.document.txt.TxtActivity"));
+            i.putExtra("file_path", f.getPath());
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getReactApplicationContext().startActivity(i);
+            p.resolve(true);
+        } catch (Exception e) {
+            p.reject("open", e.getMessage());
+        }
     }
 
     @ReactMethod

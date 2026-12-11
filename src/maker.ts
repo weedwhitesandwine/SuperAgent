@@ -2,7 +2,7 @@
 // The chat model only writes a brief; the "making" model (Settings) does the work.
 import {makerRequest, stream} from './ai';
 import {addSpent, service, Spent, spentOn} from './services';
-import {freePath, makeNotebook, pageSize, safeName, TEMPLATES, writeNotebook} from './notebook';
+import {freePath, notesKind, pageSize, safeName, saveNotes, TEMPLATES, writeNotebook} from './notebook';
 import {Agent} from './native';
 import {Chat, Made, Settings} from './store';
 import {update} from './session';
@@ -105,7 +105,7 @@ async function design(chat: Chat, s: Settings, job: string): Promise<any> {
 export async function makeNotebookFromBrief(chat: Chat, s: Settings, title: string, brief: string, progress: (m: string) => void): Promise<Made> {
   progress(`Writing “${title}”…`);
   const md = await compose(chat, s, NOTEBOOK_SYSTEM, `Write the notebook "${title}".\n\nBrief: ${brief}`);
-  const path = await makeNotebook(title, md, progress);
+  const path = await saveNotes(title, md, progress);
   return {kind: 'notebook', title, path};
 }
 
@@ -140,7 +140,7 @@ export async function runTool(block: any, chat: Chat, s: Settings, progress: (m:
   try {
     if (block.name === 'make_notebook') {
       const made = await makeNotebookFromBrief(chat, s, title, brief, progress);
-      return {result: reply(`Made the notebook "${made.title}" in INBOX.`), made, spent: bill};
+      return {result: reply(`Saved "${made.title}" in INBOX as a ${notesKind(made.path)}.`), made, spent: bill};
     }
     if (block.name === 'make_template') {
       const made = await makeTemplateFromBrief(chat, s, title, brief, progress);

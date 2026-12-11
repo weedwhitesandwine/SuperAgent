@@ -1,9 +1,9 @@
 // Typed notebooks: Markdown laid out as text boxes (and a few pen lines) on
 // pages the size of this tablet's screen, written into a new notebook in INBOX.
 import {PluginCommAPI, PluginFileAPI} from 'sn-plugin-lib';
-import {parse} from './markdown';
+import {parse, plain} from './markdown';
 import {Agent} from './native';
-import {homeDir, madeThere} from './store';
+import {homeDir, loadSettings, madeThere} from './store';
 
 export const INBOX = '/storage/emulated/0/INBOX';
 export const TEMPLATES = '/storage/emulated/0/MyStyle/Plugins/SuperAgent/Templates';
@@ -112,6 +112,8 @@ export async function layout(title: string, md: string, size: Size): Promise<Pag
       y += gap + h;
       continue;
     }
+    // The tablet refuses a text box with no text (and with it the whole page).
+    if (!p.text.trim()) continue;
     const width = m.right - m.left - p.indent;
     const [lines] = await Agent.measure([{text: p.text, size: p.size, bold: p.bold, width: width - innerW}]);
     const h = Math.ceil(lines * p.size * pitch + p.size * 0.5);
@@ -121,8 +123,11 @@ export async function layout(title: string, md: string, size: Size): Promise<Pag
       if (linesThatFit >= 3 && lines > 4) {
         // Long paragraph: fill this page, carry the rest over.
         const [a, b] = splitAt(p.text, linesThatFit / lines);
-        queue.unshift({...p, text: a}, {...p, text: b, gap: 0});
-        continue;
+        // Text with too few spaces to split (one long word, code) moves to a new page whole.
+        if (a.trim() && b.trim()) {
+          queue.unshift({...p, text: a}, {...p, text: b, gap: 0});
+          continue;
+        }
       }
       if (!fresh) {
         pages.push({texts: [], ink: []});
@@ -340,7 +345,31 @@ export async function makeNotebook(title: string, md: string, progress?: (m: str
   return writeNotebook(title, pages, size, PLAIN_PAGE, progress);
 }
 
+/**
+ * Notes from Markdown, in the format chosen in Settings: a typed notebook, a
+ * Markdown file or a plain text file, saved in INBOX. Returns the file's path.
+ */
+export async function saveNotes(title: string, md: string, progress?: (m: string) => void): Promise<string> {
+  const as = (await loadSettings()).notesAs ?? 'note';
+  if (as === 'note') return makeNotebook(title, md, progress);
+  progress?.('Saving…');
+  await Agent.makeDir(INBOX);
+  const path = await freePath(INBOX, title, as);
+  const body = md.trim();
+  // The AI is asked not to repeat the title as the first heading, so it goes on top here.
+  const text = as === 'md' ? `# ${title}\n\n${body}\n` : `${title}\n\n${plain(body)}\n`;
+  await Agent.writeText(path, text);
+  return path;
+}
+
+/** What a saved file is, for the cards and messages that mention it. */
+export function notesKind(path: string): string {
+  return path.endsWith('.md') ? 'Markdown file' : path.endsWith('.txt') ? 'text file' : 'notebook';
+}
+
 export async function openFile(path: string): Promise<void> {
   await Agent.releaseFocus().catch(() => undefined);
-  await PluginFileAPI.openFile(path, 0).catch(() => undefined);
+  // The SDK opens notebooks and documents only; text files go to the text reader.
+  if (path.toLowerCase().endsWith('.txt')) await Agent.openText(path).catch(() => undefined);
+  else await PluginFileAPI.openFile(path, 0).catch(() => undefined);
 }

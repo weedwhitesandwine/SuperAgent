@@ -94,6 +94,7 @@ export type Settings = {
   thorough: boolean; // false = quick answers (kept for settings saved before `effort`)
   effort?: 'low' | 'medium' | 'high'; // how long Claude thinks: quick, balanced, thorough
   lookElsewhere: boolean; // the AI may open other notebooks and look through folders
+  notesAs?: NotesFormat; // what Save as notebook and made notes are written as (unset: a notebook)
   glossary: string; // the person's own words, to help read their handwriting
   side: 'left' | 'right';
   share: number; // part of the screen width the panel takes
@@ -104,12 +105,15 @@ export type Settings = {
 
 export type TextSize = 'small' | 'medium' | 'large';
 
+/** Notes made from an answer: a typed notebook, a Markdown file or a plain text file. */
+export type NotesFormat = 'note' | 'md' | 'txt';
+
 /** The text size in use. */
 export function textSizeOf(s: Settings): TextSize {
   return s.textSize ?? (s.large ? 'large' : 'small');
 }
 
-const DEFAULTS: Settings = {model: DEFAULT_CHAT, maker: DEFAULT_MAKER, models: {}, starters: null, thorough: false, side: 'right', share: 0.5, large: false, aboutMe: '', lookElsewhere: true, glossary: ''};
+const DEFAULTS: Settings = {model: DEFAULT_CHAT, maker: DEFAULT_MAKER, models: {}, starters: null, thorough: false, side: 'right', share: 0.5, large: false, aboutMe: '', lookElsewhere: false, glossary: ''};
 
 let settings: Settings | null = null;
 
@@ -151,6 +155,7 @@ export type Attachment = {
   links?: string[]; // lasso: where lassoed links lead, in words
   file?: string; // page: which file and page (0-based) it shows
   page?: number;
+  picked?: boolean; // page: added with "+ This page" (not the page that comes along by itself)
 };
 
 export type Turn =

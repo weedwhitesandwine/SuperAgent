@@ -5,11 +5,11 @@ import {Image, ScrollView, StyleSheet, TextInput, View} from 'react-native';
 import {STANDARD_STARTERS} from './ai';
 import {service, spentLabel} from './services';
 import {pageAttachment, whereNow} from './context';
-import {chatSpent, giveBackFocus, retry, saveAsNotebook, send, stopAnswer} from './conversation';
+import {canOpen, chatSpent, giveBackFocus, retry, saveAsNotebook, send, stopAnswer} from './conversation';
 import {notebookOnTemplate} from './maker';
 import {Markdown, plain, translationIn, unmarked} from './markdown';
 import {awake, Agent} from './native';
-import {hasStarter, openFile} from './notebook';
+import {hasStarter, notesKind, openFile} from './notebook';
 import {putOnPage} from './onpage';
 import {current, update} from './session';
 import {Attachment, Made, Settings, Turn} from './store';
@@ -50,8 +50,17 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
     try {
       await giveBackFocus();
       const here = await whereNow();
-      const a = await pageAttachment(here);
-      update({origin: here, waiting: [...current().waiting.filter(w => w.kind !== 'page'), a]});
+      // Once a page is added by hand, every page chip showing is kept as picked:
+      // the page that came along when the panel opened stays with the others.
+      const waiting = current().waiting.map(w => (w.kind === 'page' ? {...w, picked: true} : w));
+      if (waiting.some(w => w.kind === 'page' && w.file === here.file && w.page === here.page)) {
+        update({origin: here, waiting, notice: {text: `Page ${here.page + 1} is already attached. Turn to another page and tap “+ This page” to add it.`}});
+        return;
+      }
+      const a = {...(await pageAttachment(here)), picked: true};
+      // Pages from more than one file: say which file on each chip.
+      if (waiting.some(w => w.kind === 'page' && w.file && w.file !== here.file)) a.label += ' · ' + (here.file.split('/').pop() || '').replace(/\.[^.]+$/, '');
+      update({origin: here, notice: null, waiting: [...waiting, a]});
     } catch (e: any) {
       update({notice: {text: `Could not get the page: ${e?.message ?? e}`}});
     }
@@ -99,7 +108,7 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
             </View>
           </View>
         ) : (
-          turns.map((t, i) => <TurnView key={i} t={t} z={z} last={i === turns.length - 1} canPut={(st.origin?.app ?? chat?.app) === 'NOTE'} near={lassoBefore(turns, i)} />)
+          turns.map((t, i) => <TurnView key={i} t={t} z={z} saveAs={SAVE_LABEL[settings.notesAs ?? 'note']} last={i === turns.length - 1} canPut={(st.origin?.app ?? chat?.app) === 'NOTE'} near={lassoBefore(turns, i)} />)
         )}
         {!busy && turns.length > 0 && total ? (
           <Lines style={{fontSize: z.small * 0.9, color: '#000', marginTop: z.pad}}>This chat so far: {spentLabel(total)}</Lines>
@@ -133,7 +142,7 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
           {st.waiting.map((a, i) => (
             <Chip key={i} label={a.label} z={z} on onRemove={() => unattach(a)} />
           ))}
-          {!st.waiting.some(a => a.kind === 'page') && st.origin && <Chip label="+ This page" z={z} onPress={addPage} />}
+          {st.origin && <Chip label="+ This page" z={z} onPress={addPage} />}
         </View>
         <View style={s.askRow}>
           <TextInput
@@ -162,7 +171,9 @@ function lassoBefore(turns: Turn[], i: number): Attachment | undefined {
   return undefined;
 }
 
-function TurnView({t, z, last, canPut, near}: {t: Turn; z: Sizes; last: boolean; canPut: boolean; near?: Attachment}) {
+const SAVE_LABEL = {note: 'Save as notebook', md: 'Save as Markdown', txt: 'Save as text'};
+
+function TurnView({t, z, saveAs, last, canPut, near}: {t: Turn; z: Sizes; saveAs: string; last: boolean; canPut: boolean; near?: Attachment}) {
   if (t.role === 'user') {
     const writing = t.attached.find(a => a.kind === 'writing');
     const others = t.attached.filter(a => a.kind !== 'writing');
@@ -216,7 +227,7 @@ function TurnView({t, z, last, canPut, near}: {t: Turn; z: Sizes; last: boolean;
         {t.text ? <Chip label="Copy" z={z} onPress={copy} /> : null}
         {translation && canPut ? <Chip label="Put translation on page" z={z} onPress={() => put(translation)} /> : null}
         {t.text && canPut ? <Chip label={translation ? 'Put whole answer on page' : 'Put on page'} z={z} onPress={() => put(shown)} /> : null}
-        {t.text ? <Chip label="Save as notebook" z={z} onPress={() => saveAsNotebook(shown)} /> : null}
+        {t.text ? <Chip label={saveAs} z={z} onPress={() => saveAsNotebook(shown)} /> : null}
         {last && t.blocks.length === 0 ? <Chip label="Try again" z={z} onPress={retry} /> : null}
       </View>
     </View>
@@ -233,7 +244,7 @@ function MadeCard({m, z}: {m: Made; z: Sizes}) {
       update({making: null, notice: {text: `Could not make it: ${e?.message ?? e}`}});
     }
   };
-  const what = m.kind === 'template' ? 'TEMPLATE' : 'NOTEBOOK';
+  const what = m.kind === 'template' ? 'TEMPLATE' : notesKind(m.path).toUpperCase();
   return (
     <View style={[s.card, {padding: z.pad * 0.7, marginTop: z.pad}]}>
       <Lines style={[s.who, {fontSize: z.small * 0.85}]}>{m.failed ? `${what} NOT MADE` : `${what} MADE`}</Lines>
@@ -251,9 +262,11 @@ function MadeCard({m, z}: {m: Made; z: Sizes}) {
       ) : (
         <>
           <Lines style={{fontSize: z.small, color: '#000', marginTop: 6}}>Saved in INBOX.</Lines>
-          <View style={[ui.wrap, {marginTop: 10}]}>
-            <Chip label="Open" z={z} onPress={() => openFile(m.path)} />
-          </View>
+          {canOpen(m.path) ? (
+            <View style={[ui.wrap, {marginTop: 10}]}>
+              <Chip label="Open" z={z} onPress={() => openFile(m.path)} />
+            </View>
+          ) : null}
         </>
       )}
     </View>

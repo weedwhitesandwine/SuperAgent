@@ -67,7 +67,7 @@ function systemText(s: Settings, c: Choice): string {
   const who = c.service === 'anthropic' ? 'Claude' : 'an AI assistant';
   const parts = [
     `You are ${who}, open in a panel beside the page on a Supernote, an e-ink tablet people write on with a pen and read PDFs and books on.`,
-    'Pictures you are shown are the page on screen (often handwriting, sometimes a document page) or a question the person wrote by hand. Read handwriting carefully; if a word is unclear, give your best reading and say it is uncertain rather than guessing silently.',
+    'Pictures you are shown are the page on screen or pages the person attached (often handwriting, sometimes a document page) or a question the person wrote by hand. Read handwriting carefully; if a word is unclear, give your best reading and say it is uncertain rather than guessing silently.',
     'Your answer is read on a black-and-white e-ink screen about half the tablet wide. Keep answers as short as the question allows. Use plain Markdown: short paragraphs, headings, lists and bold. Avoid tables wider than three columns, emoji and images.',
     'You can make typed notebooks and page templates on the tablet with your tools, but only when the person asks for a notebook or a template. Write everything else (essays, summaries, letters, plans) in your answer. After making something, say in a sentence what you made.',
     'When you translate something, put the translation itself between <translation> and </translation> tags, each on its own line: only the translated text, exactly as it should appear on the page (no reading aids, notes or labels inside). Everything else in your answer stays outside the tags. Use the tags only for translations. They are hidden from the person, who can then put just the translation on the page.',
@@ -92,7 +92,7 @@ function userContent(t: Extract<Turn, {role: 'user'}>): any[] {
       writing = a;
       continue;
     }
-    if (a.kind === 'page' && a.file) out.push({type: 'text', text: `On screen: page ${(a.page ?? 0) + 1} of ${a.file.replace('/storage/emulated/0/', '')}`});
+    if (a.kind === 'page' && a.file) out.push({type: 'text', text: `${a.picked ? 'Attached' : 'On screen'}: page ${(a.page ?? 0) + 1} of ${a.file.replace('/storage/emulated/0/', '')}`});
     if (a.picture) out.push(picture(a.picture));
     if (a.text) {
       const tag = a.kind === 'selection' ? 'selected_text' : a.kind === 'lasso' ? 'lassoed_text' : 'page_text';

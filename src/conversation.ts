@@ -6,7 +6,7 @@ import {pageAttachment, whereNow} from './context';
 import {ELSEWHERE, LOOKUP_NAMES, MAX_LOOKUPS, runLookup} from './library';
 import {runTool} from './maker';
 import {Agent, awake} from './native';
-import {makeNotebook} from './notebook';
+import {notesKind, saveNotes} from './notebook';
 import {current, update} from './session';
 import {Attachment, Chat, loadSettings, Made, saveChat, stamp} from './store';
 
@@ -142,9 +142,12 @@ function lastShown(waiting: Attachment[], chat: Chat | null): Attachment | null 
  * The panel stays open while pages are turned and files are switched. Unless a
  * lasso or a selection is what's being asked about, every question goes with
  * the page on screen: added if nothing has been shown yet (a new chat), and
- * swapped in if a different page was shown last.
+ * swapped in if a different page was shown last. Pages picked with "+ This page"
+ * are sent as they are.
  */
 async function followPage(waiting: Attachment[], chat: Chat | null): Promise<Attachment[]> {
+  // Pages picked by hand with "+ This page" go exactly as picked.
+  if (waiting.some(w => w.kind === 'page' && w.picked)) return waiting;
   const shown = lastShown(waiting, chat);
   if (shown && shown.kind !== 'page') return waiting;
   try {
@@ -214,15 +217,20 @@ export function stopAnswer(): void {
   current().running?.stop();
 }
 
-/** An answer, as it is, into a new typed notebook. */
+/** The tablet opens notebooks and text files; Markdown files only from a later firmware. */
+export function canOpen(path: string): boolean {
+  return !path.endsWith('.md');
+}
+
+/** An answer, as it is, into new notes (a notebook, Markdown or text, as set in Settings). */
 export async function saveAsNotebook(text: string): Promise<void> {
   const chat = current().chat;
   const heading = /^#{1,3}\s+(.+)$/m.exec(text)?.[1]?.replace(/[*_`]/g, '').trim();
   const title = (heading && heading.length <= 70 ? heading : chat?.title) || 'SuperAgent';
-  update({making: 'Saving as a notebook…'});
+  update({making: 'Saving…'});
   try {
-    const path = await awake(() => makeNotebook(title, text, m => update({making: m})));
-    update({making: null, notice: {text: `Saved “${title}” in INBOX.`, open: path}});
+    const path = await awake(() => saveNotes(title, text, m => update({making: m})));
+    update({making: null, notice: {text: `Saved “${title}” in INBOX as a ${notesKind(path)}.`, open: canOpen(path) ? path : undefined}});
   } catch (e: any) {
     update({making: null, notice: {text: `Could not save it: ${e?.message ?? e}`}});
   }

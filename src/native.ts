@@ -31,6 +31,8 @@ interface AgentNative {
   /** Take an answer this plugin copied off the clipboard; true if one was there. */
   clearClipboard(): Promise<boolean>;
   exists(path: string): Promise<boolean>;
+  /** Open a .txt the plugin made in the tablet's text reader. */
+  openText(path: string): Promise<boolean>;
   /** Switch the tablet's pen ink on the page back on. */
   penInkOn(): Promise<boolean>;
   listDir(path: string): Promise<Array<{name: string; dir: boolean; modified: number}>>;
