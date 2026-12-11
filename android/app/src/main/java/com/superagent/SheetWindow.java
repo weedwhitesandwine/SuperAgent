@@ -43,6 +43,10 @@ import java.lang.reflect.Method;
 final class SheetWindow {
     private static final String TAG = "SuperAgent";
     private static final long NAP_DELAY_MS = 8_000L;
+    /** This plugin's id (PluginConfig.json), as the tablet marks the main thread with it. */
+    private static final String OWN_ID = "4kwp7uyp0dtufcis";
+    /** peekCurrentPluginId found no plugin sandbox (older firmware). */
+    private static final String NO_SANDBOX = "";
 
     private static final Handler ui = new Handler(Looper.getMainLooper());
     private static FrameLayout frame;
@@ -98,15 +102,36 @@ final class SheetWindow {
      * closes. The tablet loads other plugins on that same thread, and its plugin
      * sandbox refuses their code as "another plugin's" files, so any plugin
      * opened meanwhile fails to open (seen 10 Dec 2026). The mark is only meant
-     * to last while a plugin's own full-screen view is up; take it off again.
+     * to last while a plugin's own full-screen view is up; take it off again,
+     * but only if it is this plugin's own: another plugin's mark is never touched.
      */
     private static void releaseMainThread() {
+        String id = markOnThisThread();
+        Log.i(TAG, "sheet: main thread mark after resume: " + (id == null ? "none" : id.isEmpty() ? "no sandbox" : id));
+        if (!OWN_ID.equals(id)) {
+            if (id != null && !id.isEmpty()) Log.i(TAG, "sheet: the main thread carries another plugin's mark; left alone");
+            return;
+        }
         try {
             Class<?> c = Class.forName("android.os.PluginSecurityManager");
             Object m = c.getMethod("getInstance").invoke(null);
             c.getMethod("clearCurrentPluginId").invoke(m);
         } catch (Throwable t) {
-            // Older firmware has no plugin sandbox: nothing to release.
+            Log.w(TAG, "sheet: could not take this plugin's mark off the main thread", t);
+        }
+    }
+
+    /**
+     * Which plugin the tablet has marked the calling thread with: null for none,
+     * NO_SANDBOX on firmware without a plugin sandbox. Only reads it.
+     */
+    private static String markOnThisThread() {
+        try {
+            Class<?> c = Class.forName("android.os.PluginSecurityManager");
+            Object m = c.getMethod("getInstance").invoke(null);
+            return (String) c.getMethod("peekCurrentPluginId").invoke(m);
+        } catch (Throwable t) {
+            return NO_SANDBOX;
         }
     }
 
@@ -384,6 +409,16 @@ final class SheetWindow {
         ReactInstanceManager rim = engine;
         if (frame != null || rim == null || holds > 0) return;
         if (rim.getLifecycleState() == LifecycleState.RESUMED) {
+            // Pausing makes the tablet clear whatever plugin mark the main thread
+            // carries. If another plugin's full-screen view is up, that mark is
+            // its own: wait until it has gone, then sleep.
+            String id = markOnThisThread();
+            if (id != null && !id.isEmpty() && !OWN_ID.equals(id)) {
+                Log.i(TAG, "sheet: another plugin is open; sleeping later");
+                ui.removeCallbacks(nap);
+                ui.postDelayed(nap, NAP_DELAY_MS);
+                return;
+            }
             rim.onHostPause();
             Log.i(TAG, "sheet: React instance paused");
         }
