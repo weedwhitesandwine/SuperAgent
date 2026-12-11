@@ -45,7 +45,7 @@ final class SheetWindow {
     private static final long NAP_DELAY_MS = 8_000L;
     /** This plugin's id (PluginConfig.json), as the tablet marks the main thread with it. */
     private static final String OWN_ID = "4kwp7uyp0dtufcis";
-    /** peekCurrentPluginId found no plugin sandbox (older firmware). */
+    /** markOnThisThread found no plugin sandbox (older firmware). */
     private static final String NO_SANDBOX = "";
 
     private static final Handler ui = new Handler(Looper.getMainLooper());
@@ -97,31 +97,6 @@ final class SheetWindow {
     }
 
     /**
-     * Resuming the React instance makes the tablet mark the main thread as this
-     * plugin's ("current plugin") until the instance pauses, 8 s after the sheet
-     * closes. The tablet loads other plugins on that same thread, and its plugin
-     * sandbox refuses their code as "another plugin's" files, so any plugin
-     * opened meanwhile fails to open (seen 10 Dec 2026). The mark is only meant
-     * to last while a plugin's own full-screen view is up; take it off again,
-     * but only if it is this plugin's own: another plugin's mark is never touched.
-     */
-    private static void releaseMainThread() {
-        String id = markOnThisThread();
-        Log.i(TAG, "sheet: main thread mark after resume: " + (id == null ? "none" : id.isEmpty() ? "no sandbox" : id));
-        if (!OWN_ID.equals(id)) {
-            if (id != null && !id.isEmpty()) Log.i(TAG, "sheet: the main thread carries another plugin's mark; left alone");
-            return;
-        }
-        try {
-            Class<?> c = Class.forName("android.os.PluginSecurityManager");
-            Object m = c.getMethod("getInstance").invoke(null);
-            c.getMethod("clearCurrentPluginId").invoke(m);
-        } catch (Throwable t) {
-            Log.w(TAG, "sheet: could not take this plugin's mark off the main thread", t);
-        }
-    }
-
-    /**
      * Which plugin the tablet has marked the calling thread with: null for none,
      * NO_SANDBOX on firmware without a plugin sandbox. Only reads it.
      */
@@ -156,9 +131,12 @@ final class SheetWindow {
         if (rim == null) return "This plugin's React instance could not be reached.";
         engine = rim;
         if (rim.getLifecycleState() != LifecycleState.RESUMED) {
+            // Usually the tablet has already woken the plugin for the button press.
+            // Waking it here marks the main thread as this plugin's, as the tablet
+            // does itself; the mark comes off when the plugin sleeps (napIfHidden)
+            // or another plugin's full-screen view takes the thread over.
             rim.onHostResume(rc.getCurrentActivity());
             Log.i(TAG, "sheet: React instance resumed");
-            releaseMainThread();
         }
 
         // The sheet takes the input focus only while it is being used, and gives
