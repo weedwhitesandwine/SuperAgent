@@ -1,7 +1,7 @@
 // The panel beside the page.
 import React, {useEffect, useReducer, useState} from 'react';
 import {Keyboard, StyleSheet, View} from 'react-native';
-import {wakePdfInk} from './context';
+import {wakePdfInk, whereNow} from './context';
 import {Chats} from './Chats';
 import {Choice, modelName, service} from './services';
 import {Agent} from './native';
@@ -20,6 +20,12 @@ export default function Sheet() {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
 
   useEffect(() => watch(redraw), []);
+  // Opened from the bubble, perhaps in another file: note where we are now.
+  useEffect(() => {
+    whereNow()
+      .then(o => update({origin: o}))
+      .catch(() => undefined);
+  }, []);
   // On a PDF the page takes no ink after the keyboard has been up; reopening it fixes that.
   useEffect(() => {
     const sub = Keyboard.addListener('keyboardDidHide', () => {
@@ -36,7 +42,6 @@ export default function Sheet() {
 
   if (!settings || keys === undefined) return <View style={s.page} />;
   const z = sizes(textSizeOf(settings));
-  const left = settings.side === 'left';
 
   const fresh = () => {
     current().running?.stop();
@@ -53,7 +58,7 @@ export default function Sheet() {
   };
 
   return (
-    <View style={[s.page, left ? s.edgeRight : s.edgeLeft]}>
+    <View style={s.page}>
       <Header z={z} view={view} setView={setView} fresh={fresh} who={service(settings.model.service).short} model={modelName(settings.model)} />
       {view === 'talk' && <Talk z={z} hasKey={!!keys[settings.model.service] && !!settings.model.model} settings={settings} openSettings={() => setView('settings')} />}
       {view === 'chats' && <Chats z={z} back={() => setView('talk')} resume={resume} />}
@@ -64,6 +69,7 @@ export default function Sheet() {
 
 function Header({z, view, setView, fresh, who, model}: {z: Sizes; view: View_; setView: (v: View_) => void; fresh: () => void; who: string; model: string}) {
   const close = () => Agent.hideSheet();
+  const fold = () => Agent.foldSheet();
   // In a narrow panel (or with large text) the buttons go on a row of their
   // own under the name, so none is squeezed out or cut off.
   const [width, setWidth] = useState(0);
@@ -88,7 +94,12 @@ function Header({z, view, setView, fresh, who, model}: {z: Sizes; view: View_; s
     ) : (
       <Button label="‹ Back" onPress={() => setView('talk')} z={z} style={compact ? s.gapRight : s.gap} />
     );
-  const shut = <Button label="✕" onPress={close} z={z} solid style={[s.gap, {minWidth: z.body * 2.3}]} />;
+  const shut = (
+    <>
+      <Button label="–" onPress={fold} z={z} style={[s.gap, {minWidth: z.body * 2.3}]} />
+      <Button label="✕" onPress={close} z={z} solid style={[s.gap, {minWidth: z.body * 2.3}]} />
+    </>
+  );
   return (
     <View style={[s.header, {paddingHorizontal: z.pad, paddingVertical: z.pad * 0.6}]} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
       {compact ? (
@@ -112,8 +123,6 @@ function Header({z, view, setView, fresh, who, model}: {z: Sizes; view: View_; s
 
 const s = StyleSheet.create({
   page: {flex: 1, backgroundColor: '#fff'},
-  edgeLeft: {borderLeftWidth: 4, borderLeftColor: '#000'},
-  edgeRight: {borderRightWidth: 4, borderRightColor: '#000'},
   header: {borderBottomWidth: 3, borderBottomColor: '#000'},
   line: {flexDirection: 'row', alignItems: 'center'},
   brand: {flex: 1, minWidth: 0},

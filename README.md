@@ -4,6 +4,8 @@ An AI beside your page on a Supernote (Manta, Nomad and other Supernotes with pl
 
 Tap **SuperAgent** in the toolbar of a note or a PDF and a panel opens next to the page. Ask about the page you are on, and keep reading, writing and turning pages while it is open: each question shows the AI the page on screen at that moment.
 
+Move the panel by the bar along its top, resize it by the strip along its bottom, and fold it with **–** into a small round button that stays on top of everything, other notes and plugins included. Tap the button to open the panel again and carry on where you left off; drag it to move it; hold it to close SuperAgent.
+
 It works with:
 
 - **Claude** (Anthropic)
@@ -47,7 +49,7 @@ Some things to try:
 - **Quick, Balanced or Thorough.** How long Claude thinks before it answers.
 - **Your words.** Give it the names, projects and jargon you use, and it reads unusual words in your handwriting better.
 - **About you.** A few lines it always keeps in mind: your work, your level, how you like answers.
-- **The panel.** Left or right side, narrow, half or wide, and small, medium or large text.
+- **The panel.** Where it first opens (left or right; narrow, half or wide), and small, medium or large text. After you move or resize it, it opens where you left it.
 - **What it costs.** Under each answer is roughly what it cost, with a running total for the chat. Claude's are in dollars, from Anthropic's list prices. Mistral's are counted in tokens, because its prices vary by model.
 - **Your chats.** The last 30 are kept on the tablet. Reopen one and it carries on with the model it was using. Delete them one at a time or all at once.
 

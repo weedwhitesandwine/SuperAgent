@@ -5,8 +5,13 @@ type Screen = {width: number; height: number; density: number};
 
 interface AgentNative {
   screen(): Promise<Screen>;
-  showSheet(opts: {side: 'left' | 'right'; share: number}): Promise<boolean>;
+  showSheet(opts: {side: 'left' | 'right'; share: number; icon?: string}): Promise<boolean>;
+  /** Close SuperAgent: the panel and the bubble. */
   hideSheet(): Promise<boolean>;
+  /** Fold the panel into the bubble. */
+  foldSheet(): Promise<boolean>;
+  /** Forget where the panel was moved to, so it opens at its place from Settings. */
+  forgetSheetPlace(): Promise<boolean>;
   sheetShown(): Promise<boolean>;
   releaseFocus(): Promise<boolean>;
   fitKeyboard(): void;

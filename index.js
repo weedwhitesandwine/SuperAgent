@@ -111,7 +111,7 @@ async function pressed(id) {
     if (here.app === 'NOTE') keepStarter();
 
     const s = await loadSettings();
-    await Agent.showSheet({side: s.side, share: s.share});
+    await Agent.showSheet({side: s.side, share: s.share, icon});
   } catch (e) {
     await tell(`SuperAgent: ${(e && e.message) || e}`);
   } finally {

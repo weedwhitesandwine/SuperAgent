@@ -272,11 +272,11 @@ export function SettingsView({
       )}
 
       {h('Panel')}
-      <Pick z={z} value={settings.side} onPick={v => change({side: v})} options={[{v: 'right', label: 'Right side'}, {v: 'left', label: 'Left side'}]} />
+      <Pick z={z} value={settings.side} onPick={v => change({side: v}).then(() => Agent.forgetSheetPlace())} options={[{v: 'right', label: 'Right side'}, {v: 'left', label: 'Left side'}]} />
       <Pick
         z={z}
         value={String(settings.share)}
-        onPick={v => change({share: Number(v)})}
+        onPick={v => change({share: Number(v)}).then(() => Agent.forgetSheetPlace())}
         options={[{v: '0.4', label: 'Narrow'}, {v: '0.5', label: 'Half'}, {v: '0.6', label: 'Wide'}]}
       />
       <Pick
@@ -285,7 +285,7 @@ export function SettingsView({
         onPick={v => change({textSize: v, large: v === 'large'})}
         options={[{v: 'small', label: 'Small text'}, {v: 'medium', label: 'Medium text'}, {v: 'large', label: 'Large text'}]}
       />
-      {p('Side and width apply the next time the panel opens.')}
+      {p('Where the panel opens. Drag the bar along its top to move it and the strip along its bottom to resize it; it opens where you left it. Choosing a side or width here puts it back. The – button folds it into a small round button that stays on top: tap that to open the panel again, drag it to move it, hold it to close SuperAgent.')}
 
       {h('Quick questions')}
       {p('Shown on a new chat. Tap one to ask it at once.')}

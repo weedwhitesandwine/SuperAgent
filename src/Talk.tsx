@@ -20,6 +20,15 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
   const who = service(settings.model.service).short;
   const chat = st.chat;
   const [draft, setDraft] = useState(st.prompt);
+  // Folding the panel into the bubble unmounts it: keep a half-written question for when it opens again.
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
+  useEffect(
+    () => () => {
+      if (draftNow.current.trim()) update({prompt: draftNow.current});
+    },
+    [],
+  );
   const scroller = useRef<ScrollView>(null);
   const [needStarter, setNeedStarter] = useState(false);
   useEffect(() => {

@@ -63,7 +63,11 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
         p.resolve(m);
     }
 
-    /** opts: side ("left" | "right"), share (0.3–0.7 of the screen width). */
+    /**
+     * opts: side ("left" | "right"), share (0.3–0.7 of the screen width), icon
+     * (the plugin icon's file, for the bubble). Side and width place the panel
+     * until the person moves or resizes it; after that it opens where it was left.
+     */
     @ReactMethod
     public void showSheet(ReadableMap opts, Promise p) {
         DisplayMetrics dm = screenMetrics();
@@ -73,17 +77,37 @@ public class AgentModule extends ReactContextBaseJavaModule implements ClaudeStr
         int w = (int) Math.round(dm.widthPixels * share);
         int x = left ? 0 : dm.widthPixels - w;
         int h = dm.heightPixels;
+        String icon = opts.hasKey("icon") ? opts.getString("icon") : null;
         UiThreadUtil.runOnUiThread(() -> {
-            String problem = SheetWindow.show(getReactApplicationContext(), "SuperAgentSheet", x, 0, w, h);
+            SheetWindow.setDefaults(getReactApplicationContext(), "SuperAgentSheet", icon, x, 0, w, h);
+            String problem = SheetWindow.open();
             if (problem == null) p.resolve(true);
             else p.reject("sheet", problem);
+        });
+    }
+
+    /** Fold the panel into the bubble, which stays on top until SuperAgent is closed. */
+    @ReactMethod
+    public void foldSheet(Promise p) {
+        UiThreadUtil.runOnUiThread(() -> {
+            SheetWindow.fold();
+            p.resolve(true);
+        });
+    }
+
+    /** Forget where the panel was moved to (Settings changed its side or width). */
+    @ReactMethod
+    public void forgetSheetPlace(Promise p) {
+        UiThreadUtil.runOnUiThread(() -> {
+            SheetWindow.forgetPlaces();
+            p.resolve(true);
         });
     }
 
     @ReactMethod
     public void hideSheet(Promise p) {
         UiThreadUtil.runOnUiThread(() -> {
-            SheetWindow.hide(getReactApplicationContext());
+            SheetWindow.closeAll(getReactApplicationContext());
             p.resolve(true);
         });
     }

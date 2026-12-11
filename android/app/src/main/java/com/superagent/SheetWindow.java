@@ -1,11 +1,15 @@
 package com.superagent;
 
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -14,6 +18,7 @@ import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 
 import com.facebook.react.ReactInstanceManager;
 import com.facebook.react.ReactNativeHost;
@@ -39,6 +44,11 @@ import java.lang.reflect.Method;
  * React instance, and an unpaused instance keeps a frame callback running on
  * every display frame. So the sheet resumes the instance when it opens and
  * pauses it a little after it closes.
+ *
+ * The panel can be moved (drag the bar along its top), resized (drag its bottom
+ * corner) and folded into a bubble (see Bubble), which stays on top of
+ * everything until SuperAgent is closed; tapping it opens the panel again.
+ * Where the panel and the bubble were left is remembered.
  */
 final class SheetWindow {
     private static final String TAG = "SuperAgent";
@@ -59,6 +69,226 @@ final class SheetWindow {
 
     private SheetWindow() {}
 
+    // What is needed to open the panel again from the bubble, without JavaScript.
+    private static ReactApplicationContext context;
+    private static String component;
+    private static String iconPath;
+    /** Where the panel opens when it has not been moved: from Settings (side, width). */
+    private static int defX, defY, defW, defH;
+    private static final String PLACES = "superagent_sheet";
+    /** The panel's border, in pixels. */
+    private static final int BORDER = 4;
+
+    /**
+     * The bar along the top of the panel (drag it to move the panel) or the strip
+     * along the bottom (drag it to resize the panel from its bottom right corner).
+     */
+    private static final class Grip extends View {
+        private final boolean resize;
+        private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float downX, downY;
+        private int startX, startY, startW, startH;
+
+        Grip(Context c, boolean resize) {
+            super(c);
+            this.resize = resize;
+            ink.setColor(Color.BLACK);
+            ink.setStrokeWidth(4f);
+            ink.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (!resize) {
+                // Two short lines in the middle: something to take hold of.
+                float half = Math.min(w * 0.12f, 90f);
+                c.drawLine(w / 2f - half, h * 0.38f, w / 2f + half, h * 0.38f, ink);
+                c.drawLine(w / 2f - half, h * 0.62f, w / 2f + half, h * 0.62f, ink);
+                c.drawLine(0, h - 2, w, h - 2, ink);
+            } else {
+                c.drawLine(0, 2, w, 2, ink);
+                // The corner mark, bottom right: three diagonal strokes.
+                float s = h * 0.75f;
+                for (int i = 1; i <= 3; i++) {
+                    float d = s * i / 3f;
+                    c.drawLine(w - 8 - d, h - 6, w - 8, h - 6 - d, ink);
+                }
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            WindowManager.LayoutParams p = params;
+            FrameLayout f = frame;
+            if (p == null || f == null) return false;
+            DisplayMetrics dm = screen();
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    startX = p.x; startY = p.y; startW = p.width; startH = p.height;
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    int dx = Math.round(e.getRawX() - downX), dy = Math.round(e.getRawY() - downY);
+                    if (resize) {
+                        p.width = Math.max(minW(dm), Math.min(dm.widthPixels - p.x, startW + dx));
+                        p.height = Math.max(minH(dm), Math.min(dm.heightPixels - p.y, startH + dy));
+                    } else {
+                        p.x = Math.max(0, Math.min(dm.widthPixels - p.width, startX + dx));
+                        p.y = Math.max(0, Math.min(dm.heightPixels - p.height, startY + dy));
+                    }
+                    relayout();
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    // Close to an edge: settle against it.
+                    int near = Math.round(dm.widthPixels * 0.03f);
+                    if (resize) {
+                        if (dm.widthPixels - (p.x + p.width) < near) p.width = dm.widthPixels - p.x;
+                        if (dm.heightPixels - (p.y + p.height) < near) p.height = dm.heightPixels - p.y;
+                    } else {
+                        if (p.x < near) p.x = 0;
+                        if (dm.widthPixels - (p.x + p.width) < near) p.x = dm.widthPixels - p.width;
+                        if (p.y < near) p.y = 0;
+                        if (dm.heightPixels - (p.y + p.height) < near) p.y = dm.heightPixels - p.height;
+                    }
+                    relayout();
+                    savePlace();
+                    fitKeyboardSoon();
+                    return true;
+                }
+                default:
+                    return true;
+            }
+        }
+    }
+
+    private static void relayout() {
+        FrameLayout f = frame;
+        WindowManager.LayoutParams p = params;
+        if (f == null || p == null) return;
+        try {
+            ((WindowManager) f.getContext().getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(f, p);
+        } catch (Throwable t) {
+            Log.w(TAG, "sheet: move", t);
+        }
+    }
+
+    /** The panel's place from Settings, used until the person moves or resizes it. */
+    static void setDefaults(ReactApplicationContext rc, String comp, String icon, int x, int y, int w, int h) {
+        context = rc;
+        component = comp;
+        if (icon != null && !icon.isEmpty()) iconPath = icon;
+        defX = x; defY = y; defW = w; defH = h;
+    }
+
+    private static SharedPreferences places() {
+        return context.getSharedPreferences(PLACES, Context.MODE_PRIVATE);
+    }
+
+    /** Forget where the panel and the bubble were left (Settings changed the side or width). */
+    static void forgetPlaces() {
+        if (context != null) places().edit().clear().apply();
+    }
+
+    private static DisplayMetrics screen() {
+        DisplayMetrics dm = new DisplayMetrics();
+        ((WindowManager) context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+        return dm;
+    }
+
+    /** Open the panel where it was left (or at its place from Settings). UI thread. */
+    static String open() {
+        if (context == null) return "SuperAgent isn't ready yet.";
+        SharedPreferences sp = places();
+        DisplayMetrics dm = screen();
+        int w = sp.getInt("w", defW), h = sp.getInt("h", defH);
+        w = Math.max(minW(dm), Math.min(dm.widthPixels, w));
+        h = Math.max(minH(dm), Math.min(dm.heightPixels, h));
+        int x = Math.max(0, Math.min(dm.widthPixels - w, sp.getInt("x", defX)));
+        int y = Math.max(0, Math.min(dm.heightPixels - h, sp.getInt("y", defY)));
+        Bubble.hide(context);
+        return show(context, component, x, y, w, h);
+    }
+
+    private static int minW(DisplayMetrics dm) {
+        return Math.round(dm.widthPixels * 0.35f);
+    }
+
+    private static int minH(DisplayMetrics dm) {
+        return Math.round(dm.heightPixels * 0.3f);
+    }
+
+    /** Fold the panel into the bubble. UI thread. */
+    static void fold() {
+        if (context == null) return;
+        if (frame != null) hide(context);
+        showBubble();
+    }
+
+    /** Close SuperAgent: the panel and the bubble. UI thread. */
+    static void closeAll(Context ctx) {
+        Bubble.hide(ctx);
+        hide(ctx);
+    }
+
+    private static final Bubble.Actions bubbleActions = new Bubble.Actions() {
+        @Override
+        public void open() {
+            String problem = SheetWindow.open();
+            if (problem != null) Log.w(TAG, "bubble: could not open the panel: " + problem);
+        }
+
+        @Override
+        public void close() {
+            closeAll(context);
+            Log.i(TAG, "bubble: closed by holding it");
+        }
+
+        @Override
+        public void lost() {
+            // The tablet clears plugins' leftover windows at times: put the bubble back.
+            ui.postDelayed(() -> {
+                if (frame == null && context != null) showBubble();
+            }, 1500);
+        }
+
+        @Override
+        public void moved(int x, int y) {
+            // Settle against the nearer side edge; keep it on the screen.
+            DisplayMetrics dm = screen();
+            int size = bubbleSize(dm);
+            int margin = Math.round(size * 0.15f);
+            int nx = x + size / 2 < dm.widthPixels / 2 ? margin : dm.widthPixels - size - margin;
+            int ny = Math.max(margin, Math.min(dm.heightPixels - size - margin, y));
+            Bubble.moveTo(nx, ny);
+            places().edit().putInt("bx", nx).putInt("by", ny).apply();
+        }
+    };
+
+    private static int bubbleSize(DisplayMetrics dm) {
+        return Math.round(Math.min(dm.widthPixels, dm.heightPixels) * 0.075f);
+    }
+
+    private static void showBubble() {
+        DisplayMetrics dm = screen();
+        int size = bubbleSize(dm);
+        int margin = Math.round(size * 0.15f);
+        SharedPreferences sp = places();
+        int x = Math.max(0, Math.min(dm.widthPixels - size, sp.getInt("bx", dm.widthPixels - size - margin)));
+        int y = Math.max(0, Math.min(dm.heightPixels - size, sp.getInt("by", Math.round(dm.heightPixels * 0.55f))));
+        Bubble.show(context, iconPath, size, x, y, bubbleActions);
+    }
+
+    /** Save where the panel is now (after a move or a resize). */
+    private static void savePlace() {
+        WindowManager.LayoutParams p = params;
+        if (p == null || context == null) return;
+        places().edit().putInt("x", p.x).putInt("y", p.y).putInt("w", p.width).putInt("h", p.height).apply();
+    }
+
     static boolean isShown() {
         dropIfGone();
         return frame != null;
@@ -76,8 +306,9 @@ final class SheetWindow {
     private static void dropIfGone() {
         FrameLayout f = frame;
         if (f == null || !attached || f.isAttachedToWindow()) return;
-        Log.w(TAG, "sheet: the window was removed by the tablet; forgetting it");
+        Log.w(TAG, "sheet: the window was removed by the tablet; folding it into the bubble");
         forget();
+        if (context != null) ui.post(SheetWindow::showBubble);
     }
 
     private static void forget() {
@@ -91,6 +322,7 @@ final class SheetWindow {
         params = null;
         attached = false;
         keyboardRoom = 0;
+        keyboardUp = false;
         PenGuard.release(false);
         ui.removeCallbacks(nap);
         ui.postDelayed(nap, NAP_DELAY_MS);
@@ -203,10 +435,23 @@ final class SheetWindow {
                 if (frame == v) ui.post(SheetWindow::dropIfGone);
             }
         });
-        f.setBackgroundColor(Color.WHITE);
+        // A black border all round (the panel floats; it isn't docked to an edge).
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(Color.WHITE);
+        bg.setStroke(BORDER, Color.BLACK);
+        f.setBackground(bg);
+        f.setPadding(BORDER, BORDER, BORDER, BORDER);
         ReactRootView rv = new ReactRootView(rc);
         rv.startReactApplication(rim, component, null);
-        f.addView(rv, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        // Top: a bar to move the panel by. Bottom: a strip to resize it by.
+        LinearLayout column = new LinearLayout(rc.getApplicationContext());
+        column.setOrientation(LinearLayout.VERTICAL);
+        int bar = Math.round(Math.min(w, h) * 0.05f);
+        bar = Math.max(40, Math.min(64, bar));
+        column.addView(new Grip(rc.getApplicationContext(), false), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, bar));
+        column.addView(rv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        column.addView(new Grip(rc.getApplicationContext(), true), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, bar));
+        f.addView(column, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         int type = Build.VERSION.SDK_INT >= 26
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -299,6 +544,19 @@ final class SheetWindow {
     }
 
     private static int keyboardRoom = 0;
+    private static boolean keyboardUp = false;
+
+    /** The keyboard's height on the screen, or 0 if the system won't say. */
+    private static int keyboardOnScreen(View v) {
+        try {
+            InputMethodManager imm = (InputMethodManager) v.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            Object r = InputMethodManager.class.getMethod("getInputMethodWindowVisibleHeight").invoke(imm);
+            if (r instanceof Integer) return Math.max(0, (Integer) r);
+        } catch (Throwable ignored) {
+            // not offered on this system
+        }
+        return 0;
+    }
 
     /** How much of the sheet the on-screen keyboard covers now, in pixels (0 if it is down). */
     static int keyboardHeight(View v) {
@@ -322,11 +580,21 @@ final class SheetWindow {
     /** Shrink the sheet's content to end above the keyboard, or grow it back. UI thread. */
     static void fitKeyboard() {
         FrameLayout f = frame;
-        if (f == null) return;
-        int h = keyboardHeight(f);
-        if (h == keyboardRoom) return;
-        boolean wentDown = keyboardRoom > 0 && h == 0;
+        WindowManager.LayoutParams p = params;
+        if (f == null || p == null) return;
+        int kb = keyboardHeight(f);
+        // How much of the panel the keyboard covers: all of its height when the
+        // panel reaches the bottom of the screen, less (or none) when it sits higher.
+        int h = 0;
+        if (kb > 0) {
+            int abs = keyboardOnScreen(f);
+            h = abs > 0 ? Math.max(0, Math.min(p.height, p.y + p.height - (screen().heightPixels - abs))) : kb;
+        }
+        boolean up = kb > 0;
+        if (h == keyboardRoom && up == keyboardUp) return;
+        boolean wentDown = keyboardUp && !up;
         keyboardRoom = h;
+        keyboardUp = up;
         if (wentDown) {
             // Put away (by its own button or after sending): leave the text
             // field, so the keyboard doesn't spring back at the next touch,
@@ -335,7 +603,7 @@ final class SheetWindow {
             if (v != null) v.clearFocus();
             setFocused(false);
         }
-        f.setPadding(0, 0, 0, h);
+        f.setPadding(BORDER, BORDER, BORDER, BORDER + h);
         Log.i(TAG, "sheet: room for the keyboard " + h);
     }
 
@@ -364,6 +632,7 @@ final class SheetWindow {
         params = null;
         attached = false;
         keyboardRoom = 0;
+        keyboardUp = false;
         PenGuard.release(false);
         ui.removeCallbacks(nap);
         ui.postDelayed(nap, NAP_DELAY_MS);
