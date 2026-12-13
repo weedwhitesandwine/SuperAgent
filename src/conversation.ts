@@ -1,6 +1,7 @@
 // One question and its answer (with anything the AI makes along the way), run
 // outside React so it still finishes and is saved if the panel is closed.
-import {chatRequest, STANDARD_STARTERS, stream, titleFor} from './ai';
+import {chatRequest, pictureLimit, STANDARD_STARTERS, stream, titleFor} from './ai';
+import {transcribePages} from './reading';
 import {addSpent, Spent, speaker, spentOn} from './services';
 import {pageAttachment, whereNow} from './context';
 import {ELSEWHERE, LOOKUP_NAMES, MAX_LOOKUPS, runLookup} from './library';
@@ -58,16 +59,35 @@ function answer(chat: Chat): Promise<void> {
   });
 }
 
+/** Whether a notebook page is already attached to a question in this chat. */
+const attachedIn = (chat: Chat) => (file: string, page: number) =>
+  chat.turns.some(t => t.role === 'user' && t.attached.some(a => a.kind === 'page' && a.file === file && a.page === page));
+
 async function rounds(chat: Chat): Promise<void> {
   const s = await loadSettings();
   const model = speaker(s.model);
   let lookups = 0;
+  let read = false; // the overflow pages have been read into text for this question
+  let readSpent: Spent | undefined;
   for (let round = 0; round < MAX_ROUNDS; round++) {
+    if (cancelled) break;
+    if (pictureLimit(s.model)) {
+      // Before every request: pages looked up in the last round may push older ones over the limit.
+      readSpent = addSpent(readSpent, await transcribePages(chat, s.model, s.glossary ?? '', {stopped: () => cancelled}));
+      read = true;
+    }
     const last = round === MAX_ROUNDS - 1;
-    const run = stream(chatRequest(chat, s, last || lookups >= MAX_LOOKUPS), sofar => update({live: sofar}));
+    const run = stream(chatRequest(chat, s, last || lookups >= MAX_LOOKUPS), sofar => update({live: sofar}), !read);
     update({running: run, live: '', making: null});
     const res = await run.done;
     const partial = current().live ?? '';
+    if (!res.ok && res.pictureLimit && !read) {
+      // The service just told us how many pictures it takes: read the rest into text, then ask again.
+      read = true;
+      readSpent = addSpent(readSpent, await transcribePages(chat, s.model, s.glossary ?? '', {stopped: () => cancelled}));
+      round--;
+      continue;
+    }
     if (!res.ok) {
       chat.turns.push({role: 'assistant', blocks: [], text: res.stopped ? partial : '', model, at: Date.now(), note: res.message});
       break;
@@ -77,7 +97,8 @@ async function rounds(chat: Chat): Promise<void> {
     if (res.stop === 'refusal') note = 'The AI declined to answer this.';
     else if (res.stop === 'max_tokens') note = 'The answer was cut short.';
     // Keep the original blocks (the API needs them back), but show only the text.
-    chat.turns.push({role: 'assistant', blocks: res.stop === 'max_tokens' && calls.length ? [] : clean(res.blocks), text: res.text, model, at: Date.now(), note, spent: spentOn(s.model, res.usage)});
+    chat.turns.push({role: 'assistant', blocks: res.stop === 'max_tokens' && calls.length ? [] : clean(res.blocks), text: res.text, model, at: Date.now(), note, spent: addSpent(spentOn(s.model, res.usage), readSpent)});
+    readSpent = undefined; // counted once, on the first answer
     if (res.stop !== 'tool_use' || !calls.length) break;
 
     update({chat, live: null});
@@ -103,7 +124,7 @@ async function rounds(chat: Chat): Promise<void> {
         lookups++;
         update({reading: 'Looking…'});
         try {
-          const r = await runLookup(call, stopped, m => update({reading: m}));
+          const r = await runLookup(call, stopped, m => update({reading: m}), attachedIn(chat));
           results.push({type: 'tool_result', tool_use_id: call.id, content: r.content, ...(r.isError ? {is_error: true} : {})});
           looked.push(r.looked);
         } catch {

@@ -155,6 +155,7 @@ export type Attachment = {
   links?: string[]; // lasso: where lassoed links lead, in words
   file?: string; // page: which file and page (0-based) it shows
   page?: number;
+  transcribed?: boolean; // its picture was read into `text` because the service takes too few pictures
   picked?: boolean; // page: added with "+ This page" (not the page that comes along by itself)
 };
 

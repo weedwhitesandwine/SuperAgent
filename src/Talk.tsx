@@ -2,7 +2,7 @@
 // the box to ask in.
 import React, {useEffect, useRef, useState} from 'react';
 import {Image, ScrollView, StyleSheet, TextInput, View} from 'react-native';
-import {STANDARD_STARTERS} from './ai';
+import {STANDARD_STARTERS, pictureLimit} from './ai';
 import {pagesCost, service, spentLabel} from './services';
 import {pageAttachment, pageCount, whereNow} from './context';
 import {canOpen, chatSpent, giveBackFocus, retry, saveAsNotebook, send, stopAnswer} from './conversation';
@@ -134,9 +134,9 @@ export function Talk({z, hasKey, settings, openSettings}: {z: Sizes; hasKey: boo
       const already = to - from + 1 - wanted.length;
       const parts = [wanted.length ? `${wanted.length} page${wanted.length === 1 ? '' : 's'} added.` : 'Those pages were already attached.'];
       if (wanted.length && already) parts.push(`${already} ${already === 1 ? 'was' : 'were'} already attached.`);
-      const most = service(settings.model.service).maxPictures;
+      const most = pictureLimit(settings.model);
       if (most && pages > most)
-        parts.push(`${who} looks at no more than ${most} page pictures per question, so only the last ${most} will be seen${r.o.app === 'DOC' ? ' (the text of every page still goes)' : ''}.`);
+        parts.push(`${who} looks at no more than ${most} page pictures per question, so the earlier pages are first read into text, ${most} at a time, and the last ${most} go as pictures.`);
       const cost = pagesCost(settings.model, pages);
       if (cost && pages > 1) parts.push(`Showing ${pages} pages costs ${cost} for each question you ask with them, on top of the answer.`);
       update({origin: r.o, notice: {text: parts.join(' ')}});

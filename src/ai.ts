@@ -27,7 +27,7 @@ export const TOOLS = [
   {
     name: 'make_notebook',
     description:
-      'Make a new typed notebook on the Supernote, saved in its INBOX folder. Use it only when the person asks for a notebook (or notes, a study sheet or a checklist to keep). Anything else they ask you to write, such as an essay, a summary, a letter or a plan, you write in your answer: they can save any answer as a notebook themselves. A writer composes the pages from your brief and this conversation (including any pages shown), so put everything that matters into the brief.',
+      'Make a new typed notebook on the Supernote, saved in its INBOX folder. Use it only when the person asks for a notebook (or notes, a study sheet or a checklist to keep). Anything else they ask you to write, such as an essay, a summary, a letter or a plan, you write in your answer: they can save any answer as a notebook themselves. A writer composes the pages from your brief and this conversation (including any pages shown and looked up), so put everything that matters into the brief, written in the person’s language. When the notebook is made from pages, it keeps all their content unless the person asks for a summary: say "summary" in the brief only if they did.',
     input_schema: {
       type: 'object',
       properties: {
@@ -86,7 +86,8 @@ function picture(path: string) {
   return {type: 'image', source: {type: 'base64', media_type: 'image/png', data: 'file:' + path}};
 }
 
-function userContent(t: Extract<Turn, {role: 'user'}>): any[] {
+/** `textOnly`: pages already read into text go as that text, without their picture. */
+function userContent(t: Extract<Turn, {role: 'user'}>, textOnly = false): any[] {
   const out: any[] = [];
   const notes: string[] = [];
   let writing: Attachment | undefined;
@@ -96,10 +97,11 @@ function userContent(t: Extract<Turn, {role: 'user'}>): any[] {
       continue;
     }
     if (a.kind === 'page' && a.file) out.push({type: 'text', text: `${a.picked ? 'Attached' : 'On screen'}: page ${(a.page ?? 0) + 1} of ${a.file.replace('/storage/emulated/0/', '')}`});
-    if (a.picture) out.push(picture(a.picture));
+    if (a.picture && !(textOnly && a.transcribed)) out.push(picture(a.picture));
     if (a.text) {
       const tag = a.kind === 'selection' ? 'selected_text' : a.kind === 'lasso' ? 'lassoed_text' : 'page_text';
-      notes.push(`<${tag}>\n${a.text}\n</${tag}>`);
+      const which = a.kind === 'page' && a.page !== undefined ? ` page="${a.page + 1}"${a.transcribed ? ' read_from="picture"' : ''}` : '';
+      notes.push(`<${tag}${which}>\n${a.text}\n</${tag}>`);
     }
     if (a.links?.length) {
       const how = 'To see what a linked notebook says, read it with read_notebook (the page given, if any). A linked PDF or book can be read only once it is open on screen. Web addresses cannot be opened from here.';
@@ -138,12 +140,24 @@ function chatMessages(chat: Chat): Msg[] {
   return messages;
 }
 
-/** The chat as plain questions and answers, for the model that makes things. */
-export function plainMessages(chat: Chat): Msg[] {
+/** What the AI looked up (pages read, passages found), as plain content for the model that makes things. */
+function lookedUp(t: Extract<Turn, {role: 'tool'}>): any[] {
+  const out: any[] = [];
+  for (const r of t.results) {
+    if (r?.is_error || !Array.isArray(r?.content) && typeof r?.content !== 'string') continue;
+    const parts: any[] = typeof r.content === 'string' ? [{type: 'text', text: r.content}] : r.content.filter((p: any) => p?.type === 'text' || p?.type === 'image');
+    if (parts.some(p => p.type === 'image' || (p.text ?? '').length > 40)) out.push(...parts);
+  }
+  return out.length ? [{type: 'text', text: 'Looked up during the conversation:'}, ...out] : [];
+}
+
+/** The chat as plain questions and answers, plus what was looked up, for the model that makes things. */
+export function plainMessages(chat: Chat, textOnly = false): Msg[] {
   const messages: Msg[] = [];
   for (const t of chat.turns) {
-    if (t.role === 'user') push(messages, 'user', userContent(t));
+    if (t.role === 'user') push(messages, 'user', userContent(t, textOnly));
     else if (t.role === 'assistant' && t.text.trim()) push(messages, 'assistant', [{type: 'text', text: t.text}]);
+    else if (t.role === 'tool') push(messages, 'user', lookedUp(t));
   }
   return messages;
 }
@@ -215,11 +229,11 @@ function add(out: ChatMsg[], m: ChatMsg) {
   out.push(m);
 }
 
-function completionMessages(system: string, turns: Turn[], withTools: boolean): ChatMsg[] {
+function completionMessages(system: string, turns: Turn[], withTools: boolean, textOnly = false): ChatMsg[] {
   const out: ChatMsg[] = [{role: 'system', content: system}];
   const names: Record<string, string> = {};
   for (const t of turns) {
-    if (t.role === 'user') add(out, {role: 'user', content: asParts(userContent(t))});
+    if (t.role === 'user') add(out, {role: 'user', content: asParts(userContent(t, textOnly))});
     else if (t.role === 'assistant') {
       const text = t.blocks.length ? t.blocks.filter(b => b.type === 'text').map(b => b.text).join('') : t.text;
       const calls = withTools
@@ -232,6 +246,9 @@ function completionMessages(system: string, turns: Turn[], withTools: boolean): 
         : [];
       if (!text.trim() && !calls.length) continue;
       add(out, calls.length ? {role: 'assistant', content: text, tool_calls: calls} : {role: 'assistant', content: text});
+    } else if (!withTools) {
+      const looked = lookedUp(t);
+      if (looked.length) add(out, {role: 'user', content: asParts(looked)});
     } else if (withTools) {
       // A tool's answer can only be text here: pages looked up as pictures follow
       // the tool answers as one message of their own.
@@ -261,11 +278,18 @@ function completionBase(c: Choice): any {
 }
 
 /**
- * Keep only the newest pictures the service accepts in one request (Mistral: 8,
- * counting the whole conversation); older ones become a short note, so the request is accepted.
+ * The most pictures a model takes in one request, as its service last told us
+ * ("exceeds the maximum allowed of N"). Learned, not written in: if the service
+ * raises its limit, the next refusal (or none) says so.
  */
-function capPictures(messages: ChatMsg[], c: Choice): ChatMsg[] {
-  const max = service(c.service).maxPictures;
+const pictureLimits: Record<string, number> = {};
+const limitKey = (svc: string, model: string) => `${svc}/${model}`;
+export function pictureLimit(c: Choice): number | undefined {
+  return pictureLimits[limitKey(c.service, c.model)];
+}
+
+/** Keep only the newest `max` pictures; older ones become a short note, so the request is accepted. */
+function capTo(messages: ChatMsg[], max: number | undefined): ChatMsg[] {
   if (!max) return messages;
   let seen = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -274,10 +298,50 @@ function capPictures(messages: ChatMsg[], c: Choice): ChatMsg[] {
     m.content = m.content.map((part: any) => {
       if (part?.type !== 'image_url') return part;
       seen++;
-      return seen <= max ? part : {type: 'text', text: '(An earlier page picture is left out here: the service takes only a few pictures per request.)'};
+      return seen <= max ? part : {type: 'text', text: '(An earlier page picture is left out here: the service takes only a few pictures per request. Its transcription, if any, is in the page text.)'};
     });
   }
   return messages;
+}
+
+function capPictures(messages: ChatMsg[], c: Choice): ChatMsg[] {
+  return capTo(messages, pictureLimit(c));
+}
+
+/** A refusal for too many pictures, and the limit it gives, e.g. Mistral's "exceeds the maximum allowed of 8". */
+function pictureLimitIn(message: string): number | undefined {
+  // Only a count of images, never a size ("image exceeds the maximum of 5 MB" must not match).
+  const msg = message || '';
+  const m = /number of images[^.]*?maximum allowed of (\d+)\b(?!\s*(?:[kKmM]?B|bytes|px|pixels))/i.exec(msg) || /(?:at most|maximum of|up to) (\d+) images\b/i.exec(msg);
+  const n = m ? parseInt(m[1], 10) : NaN;
+  return n > 0 ? n : undefined;
+}
+
+const TRANSCRIBE_SYSTEM =
+  'You transcribe handwritten notebook pages. Write out everything on each page, faithfully and in full: every word, number, list item, heading and arrow, in the original language and order, without summarising, correcting or adding anything. Describe a drawing or diagram in one short line in square brackets. Write crossed-out text as ~~text~~. Where a word cannot be read, write [?].';
+
+/** One request reading a few page pictures into text; the answer has a "### Page k" heading before each page. */
+export function transcribeRequest(c: Choice, pages: Array<{label: string; picture: string}>, glossary: string): Request {
+  const system = TRANSCRIBE_SYSTEM + (glossary.trim() ? `\n\nWords this person uses (prefer these readings where handwriting is unclear):\n${glossary.trim()}` : '');
+  const content: any[] = [];
+  pages.forEach((p, i) => {
+    content.push({type: 'text', text: `Page ${i + 1} (${p.label}):`});
+    content.push({type: 'image_url', image_url: {url: 'file:' + p.picture}});
+  });
+  content.push({type: 'text', text: `Transcribe these ${pages.length} pages. Before each, write a line "### Page k" (k from 1 to ${pages.length}), then its text.`});
+  return {service: c.service, body: {...completionBase(c), messages: [{role: 'system', content: system}, {role: 'user', content}]}};
+}
+
+/** Split a transcription answer back into its pages (index 0 = page 1); a page with no heading is ''. */
+export function splitTranscript(text: string, count: number): string[] {
+  const out: string[] = new Array(count).fill('');
+  const parts = text.split(/^\s*#{1,4}\s*Page\s+(\d+)\b.*$/im);
+  for (let i = 1; i < parts.length; i += 2) {
+    const k = parseInt(parts[i], 10) - 1;
+    if (k >= 0 && k < count) out[k] = (out[k] ? out[k] + '\n' : '') + parts[i + 1].trim();
+  }
+  if (count === 1 && !out[0]) out[0] = text.trim();
+  return out;
 }
 
 // ---- requests ---------------------------------------------------------------------
@@ -297,17 +361,17 @@ export function chatRequest(chat: Chat, s: Settings, noMoreLookups = false): Req
 }
 
 /** For the model that makes things: the chat as plain questions and answers, plus the job. */
-export function makerRequest(s: Settings, system: string, chat: Chat, job: string, format?: {schema: object}): Request {
+export function makerRequest(s: Settings, system: string, chat: Chat, job: string, format?: {schema: object}, textOnly = false): Request {
   const c = s.maker;
   if (c.service === 'anthropic') {
-    const messages = plainMessages(chat);
+    const messages = plainMessages(chat, textOnly);
     push(messages, 'user', [{type: 'text', text: job}]);
     // Whole notebooks are long, and thinking comes out of the same allowance.
     const body: any = {...claudeBase(c.model, 'high'), max_tokens: 32000, system, messages};
     if (format) body.output_config = {...body.output_config, format: {type: 'json_schema', schema: format.schema}};
     return {service: c.service, body};
   }
-  const messages = completionMessages(system, chat.turns, false);
+  const messages = completionMessages(system, chat.turns, false, textOnly);
   add(messages, {role: 'user', content: [{type: 'text', text: job}]});
   const body: any = {...completionBase(c), messages: capPictures(messages, c)};
   if (format) body.response_format = {type: 'json_schema', json_schema: {name: 'page_template', schema: format.schema, strict: true}};
@@ -316,7 +380,7 @@ export function makerRequest(s: Settings, system: string, chat: Chat, job: strin
 
 export type StreamResult =
   | {ok: true; blocks: any[]; text: string; stop: string | null; usage?: Usage}
-  | {ok: false; message: string; stopped: boolean; status: number};
+  | {ok: false; message: string; stopped: boolean; status: number; pictureLimit?: number};
 
 export type Running = {id: string; done: Promise<StreamResult>; stop(): void};
 
@@ -340,12 +404,18 @@ function usageOf(raw: string): Usage | undefined {
 /** After "too many requests", wait this long (ms) before each new try; then give up. */
 const RETRY_WAITS = [3000, 8000, 20000];
 
-/** Send one request; `onChunk` gets the answer text so far as it arrives. */
-export function stream(req: Request, onChunk?: (sofar: string) => void): Running {
+/**
+ * Send one request; `onChunk` gets the answer text so far as it arrives. On a
+ * too-many-pictures refusal the limit is learned and the newest that many are
+ * sent again; with `noCap`, it fails instead (with `pictureLimit`) so the caller
+ * can first read the other pages into text.
+ */
+export function stream(req: Request, onChunk?: (sofar: string) => void, noCap = false): Running {
   const who = service(req.service).short;
   const id = stamp();
   let text = '';
   let tries = 0;
+  let learnedOnce = false;
   let waiting: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
   const subs: EmitterSubscription[] = [];
@@ -380,6 +450,22 @@ export function stream(req: Request, onChunk?: (sofar: string) => void): Running
       }),
       onFail(e => {
         if (e.id !== id) return;
+        // Too many pictures: learn the limit the service gives, keep the newest that many, send again once.
+        const body: any = req.body;
+        const limit = e.status === 400 && !text && !learnedOnce && req.service !== 'anthropic' ? pictureLimitIn(e.message) : undefined;
+        if (limit && noCap) {
+          pictureLimits[limitKey(req.service, body.model)] = limit;
+          console.log(`[SuperAgent] ${req.service}/${body.model} takes at most ${limit} pictures`);
+          finish({ok: false, message: e.message, stopped: false, status: e.status, pictureLimit: limit});
+          return;
+        }
+        if (limit && Array.isArray(body.messages)) {
+          learnedOnce = true;
+          pictureLimits[limitKey(req.service, body.model)] = limit;
+          capTo(body.messages, limit);
+          send();
+          return;
+        }
         // Too many requests at once: wait and try again, as long as nothing has been shown yet.
         if (e.status === 429 && !text && !stopped && tries < RETRY_WAITS.length) {
           waiting = setTimeout(() => {

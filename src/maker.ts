@@ -1,6 +1,7 @@
 // Carrying out what the AI asks to make: a typed notebook or a page template.
 // The chat model only writes a brief; the "making" model (Settings) does the work.
-import {makerRequest, stream} from './ai';
+import {makerRequest, pictureLimit, stream} from './ai';
+import {transcribePages} from './reading';
 import {addSpent, service, Spent, spentOn} from './services';
 import {freePath, notesKind, pageSize, safeName, saveNotes, TEMPLATES, writeNotebook} from './notebook';
 import {Agent} from './native';
@@ -11,6 +12,8 @@ const NOTEBOOK_SYSTEM = [
   'You write the contents of a typed notebook for a Supernote, a black-and-white e-ink tablet.',
   'Write in Markdown only: headings (#, ##, ###), short paragraphs, bullet and numbered lists, "- [ ]" for things to tick off, and ">" for quotes. No tables wider than three columns, no images, no emoji, no code unless asked.',
   'Write the notebook itself and nothing else: no preamble, no remarks about the task. Do not repeat the title as the first heading.',
+  'Write in the language of the source: the pages it is made from, or else the person\'s own messages. The brief may be in another language; do not translate.',
+  'When it is made from pages in the conversation (pictures, page text or pages looked up), keep all of their content, page by page and in order: every point, name, number, date, list item and task. Tidy and structure it, but do not summarise, shorten or leave anything out, unless the brief asks for a summary. A long source makes a long notebook.',
 ].join('\n\n');
 
 const TEMPLATE_SYSTEM = [
@@ -65,12 +68,12 @@ const TEMPLATE_SCHEMA = {
 /** What the making model has used for the tool call being carried out. */
 let bill: Spent | undefined;
 
-async function compose(chat: Chat, s: Settings, system: string, job: string, format?: {schema: object}): Promise<string> {
-  const run = stream(makerRequest(s, system, chat, job, format));
+async function compose(chat: Chat, s: Settings, system: string, job: string, format?: {schema: object}, textOnly = false, noCap = false): Promise<string> {
+  const run = stream(makerRequest(s, system, chat, job, format, textOnly), undefined, noCap);
   update({running: run}); // so Stop reaches it too
   const res = await run.done;
   if (res.ok) bill = addSpent(bill, spentOn(s.maker, res.usage));
-  if (!res.ok) throw Object.assign(new Error(res.message), {stopped: !!res.stopped});
+  if (!res.ok) throw Object.assign(new Error(res.message), {stopped: !!res.stopped, pictureLimit: res.pictureLimit});
   if (res.stop === 'refusal') throw new Error(`${service(s.maker.service).short} declined to make this.`);
   if (!res.text.trim()) throw new Error('Nothing came back to make it from.');
   return res.text;
@@ -104,7 +107,23 @@ async function design(chat: Chat, s: Settings, job: string): Promise<any> {
 
 export async function makeNotebookFromBrief(chat: Chat, s: Settings, title: string, brief: string, progress: (m: string) => void): Promise<Made> {
   progress(`Writing “${title}”…`);
-  const md = await compose(chat, s, NOTEBOOK_SYSTEM, `Write the notebook "${title}".\n\nBrief: ${brief}`);
+  const job = `Write the notebook "${title}".\n\nBrief: ${brief}`;
+  // A service that takes only a few pictures: read every page into text first, so the
+  // writer only has to write (reading many pictures and writing at once, it condenses).
+  const readAll = async () => {
+    progress('Reading the pages into text…');
+    bill = addSpent(bill, await transcribePages(chat, s.maker, s.glossary ?? '', {all: true, stopped: () => false}));
+    progress(`Writing “${title}”…`);
+  };
+  if (s.maker.service !== 'anthropic' && pictureLimit(s.maker)) await readAll();
+  let md: string;
+  try {
+    md = await compose(chat, s, NOTEBOOK_SYSTEM, job, undefined, true, true);
+  } catch (e: any) {
+    if (!e?.pictureLimit) throw e;
+    await readAll(); // the service has just told us its limit
+    md = await compose(chat, s, NOTEBOOK_SYSTEM, job, undefined, true);
+  }
   const path = await saveNotes(title, md, progress);
   return {kind: 'notebook', title, path};
 }

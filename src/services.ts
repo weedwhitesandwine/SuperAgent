@@ -25,7 +25,6 @@ export const SERVICES: Service[] = [
     help: 'Make a key at console.mistral.ai under API keys.',
     placeholder: 'Mistral API key',
     prefer: ['mistral-large-latest', 'mistral-medium-latest', 'mistral-small-latest'],
-    maxPictures: 8,
   },
   {
     id: 'openai',

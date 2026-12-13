@@ -41,7 +41,7 @@ export const LOOKUP_TOOLS = [
   },
   {
     name: 'read_notebook',
-    description: `Read pages of any notebook (.note) on the tablet, open or not. Each written page comes as a picture plus the tablet's own reading of the handwriting, which can misread: trust the picture. Blank pages are skipped. At most ${NOTEBOOK_PAGES} pages per call; the result says how many pages the notebook has.`,
+    description: `Read pages of any notebook (.note) on the tablet, open or not. Each written page comes as a picture (plus any typed text on it). Pages already attached to the conversation are not sent again: read those where they were attached. Blank pages are skipped. At most ${NOTEBOOK_PAGES} pages per call; the result says how many pages the notebook has.`,
     input_schema: {
       type: 'object',
       properties: {
@@ -292,7 +292,8 @@ async function readPage(path: string, page: number, maxSide: number): Promise<{p
       .map(e => e?.textBox?.textContentFull)
       .filter(t => typeof t === 'string' && t.trim())
       .join('\n');
-    const written = await recognised(els, path, page);
+    // No handwriting recognition here: on the tablet it takes up to 8 s a page,
+    // often fails, and the AI reads the picture better anyway.
     const name = `look-${stamp()}.png`;
     const png = (await picturesDir()) + name;
     let picture: string | undefined;
@@ -306,7 +307,7 @@ async function readPage(path: string, page: number, maxSide: number): Promise<{p
     } catch {
       // no picture: the recognised text still goes
     }
-    const text = [typed, written].filter(Boolean).join('\n\n').slice(0, 4000);
+    const text = typed.slice(0, 4000);
     return picture || text ? {picture, text: text || undefined} : null;
   } catch {
     return null;
@@ -360,7 +361,10 @@ async function listFolder(folder: string): Promise<Lookup> {
 
 const range = (a: number, b: number) => (a === b ? `p${a}` : `p${a}–${b}`);
 
-async function readNotebook(path: string, first: number, last: number, stopped: () => boolean, progress: (m: string) => void): Promise<Lookup> {
+/** Pages already attached to the conversation, by full path and page (from 0): read them there, not again. */
+export type Attached = (file: string, page: number) => boolean;
+
+async function readNotebook(path: string, first: number, last: number, stopped: () => boolean, progress: (m: string) => void, attached: Attached): Promise<Lookup> {
   const full = fullPath(path);
   if (!full || !/\.note$/i.test(full)) return {content: 'That is not a notebook (.note) in Note, Document, INBOX or EXPORT.', isError: true, looked: `Read ${path}`};
   if (!(await Agent.exists(full))) return {content: `There is no notebook at ${shortPath(full)}. Use find_files to find it.`, isError: true, looked: `Read ${path}`};
@@ -373,6 +377,10 @@ async function readNotebook(path: string, first: number, last: number, stopped: 
   const out: any[] = [{type: 'text', text: `${shortPath(full)} has ${total} page${total === 1 ? '' : 's'}. Pages ${a}–${b}:`}];
   for (let p = a; p <= b; p++) {
     if (stopped()) throw new Error('Stopped.');
+    if (attached(full, p - 1)) {
+      out.push({type: 'text', text: `Page ${p}: already attached to the conversation above; read it there.`});
+      continue;
+    }
     progress(`Reading ${name}, page ${p} of ${total}…`);
     const pg = await readPage(full, p - 1, 1200);
     if (!pg) {
@@ -381,7 +389,7 @@ async function readNotebook(path: string, first: number, last: number, stopped: 
     }
     out.push({type: 'text', text: `Page ${p}:`});
     if (pg.picture) out.push({type: 'image', source: {type: 'base64', media_type: 'image/png', data: 'file:' + pg.picture}});
-    if (pg.text) out.push({type: 'text', text: `(Recognised: ${pg.text})`});
+    if (pg.text) out.push({type: 'text', text: `(Typed on the page: ${pg.text})`});
   }
   return {content: out, looked: `Read ${name} ${range(a, b)}`};
 }
@@ -517,7 +525,7 @@ async function handwriting(file: string, page: number): Promise<string> {
 }
 
 /** Run one lookup the AI asked for. Never throws: failures go back to the AI as errors. */
-export async function runLookup(block: any, stopped: () => boolean, progress: (m: string) => void): Promise<Lookup> {
+export async function runLookup(block: any, stopped: () => boolean, progress: (m: string) => void, attached: Attached = () => false): Promise<Lookup> {
   const i = block.input ?? {};
   const t0 = Date.now();
   try {
@@ -525,7 +533,7 @@ export async function runLookup(block: any, stopped: () => boolean, progress: (m
     if (block._broken_input !== undefined) r = {content: 'The request was incomplete. Try again.', isError: true, looked: block.name};
     else if (block.name === 'find_files') r = await findFiles(Array.isArray(i.words) ? i.words : []);
     else if (block.name === 'list_folder') r = await listFolder(String(i.folder ?? ''));
-    else if (block.name === 'read_notebook') r = await readNotebook(String(i.path ?? ''), Number(i.first_page), Number(i.last_page), stopped, progress);
+    else if (block.name === 'read_notebook') r = await readNotebook(String(i.path ?? ''), Number(i.first_page), Number(i.last_page), stopped, progress, attached);
     else if (block.name === 'search_document') r = await searchDocument(Array.isArray(i.terms) ? i.terms : [], stopped, progress);
     else if (block.name === 'read_document') r = await readDocument(Number(i.first_page), Number(i.last_page), !!i.pictures, stopped, progress);
     else r = {content: `There is no tool called ${block.name}.`, isError: true, looked: block.name};
