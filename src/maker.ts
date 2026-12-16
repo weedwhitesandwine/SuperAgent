@@ -116,9 +116,12 @@ export async function makeNotebookFromBrief(chat: Chat, s: Settings, title: stri
     progress(`Writing “${title}”…`);
   };
   if (s.maker.service !== 'anthropic' && pictureLimit(s.maker)) await readAll();
+  // Text only for a writer with a picture limit; one without (Claude, OpenAI…) still
+  // gets the pictures of pages the chat's service had read into text.
+  const textOnly = s.maker.service !== 'anthropic' && !!pictureLimit(s.maker);
   let md: string;
   try {
-    md = await compose(chat, s, NOTEBOOK_SYSTEM, job, undefined, true, true);
+    md = await compose(chat, s, NOTEBOOK_SYSTEM, job, undefined, textOnly, true);
   } catch (e: any) {
     if (!e?.pictureLimit) throw e;
     await readAll(); // the service has just told us its limit

@@ -288,18 +288,24 @@ export function pictureLimit(c: Choice): number | undefined {
   return pictureLimits[limitKey(c.service, c.model)];
 }
 
-/** Keep only the newest `max` pictures; older ones become a short note, so the request is accepted. */
+/**
+ * Keep only the newest `max` pictures; older ones become a short note, so the request is accepted.
+ * Newest = last: walked from the end of each message too, so it drops the same pictures
+ * transcribePages reads into text (oldest first), also when one question holds them all.
+ */
 function capTo(messages: ChatMsg[], max: number | undefined): ChatMsg[] {
   if (!max) return messages;
   let seen = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (!Array.isArray(m.content)) continue;
-    m.content = m.content.map((part: any) => {
-      if (part?.type !== 'image_url') return part;
+    const parts = m.content.slice();
+    for (let j = parts.length - 1; j >= 0; j--) {
+      if (parts[j]?.type !== 'image_url') continue;
       seen++;
-      return seen <= max ? part : {type: 'text', text: '(An earlier page picture is left out here: the service takes only a few pictures per request. Its transcription, if any, is in the page text.)'};
-    });
+      if (seen > max) parts[j] = {type: 'text', text: '(An earlier page picture is left out here: the service takes only a few pictures per request. Its transcription, if any, is in the page text.)'};
+    }
+    m.content = parts;
   }
   return messages;
 }

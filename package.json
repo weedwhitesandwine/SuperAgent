@@ -1,6 +1,6 @@
 {
   "name": "SuperAgent",
-  "version": "0.1.29",
+  "version": "0.1.30",
   "private": true,
   "scripts": {
     "android": "react-native run-android",

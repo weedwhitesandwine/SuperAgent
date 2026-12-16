@@ -305,7 +305,7 @@ async function readPage(path: string, page: number, maxSide: number): Promise<{p
       await Agent.shrink(png, maxSide);
       picture = png;
     } catch {
-      // no picture: the recognised text still goes
+      // no picture: any typed text still goes
     }
     const text = typed.slice(0, 4000);
     return picture || text ? {picture, text: text || undefined} : null;
