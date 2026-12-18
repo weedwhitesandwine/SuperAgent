@@ -74,7 +74,7 @@ Open SuperAgent for the first time inside a **notebook**, not a PDF or book: tap
 
 - **Claude:** Sonnet, Opus and Haiku are offered. **Quick / Balanced / Thorough** sets how long Claude thinks before it answers.
 - **Other services:** SuperAgent lists the models the service offers and leaves out those that can't chat, read pictures or use tools, as far as the service says. You can also type any model name.
-- **Mistral** takes at most 8 pictures per question; with more pages attached, it sees the last 8.
+- **Mistral** takes at most 8 pictures per question. With more pages than that, SuperAgent first reads the older ones into text, so every page still reaches it; the newest 8 go as pictures. Any other service with a picture limit is handled the same way.
 - **Pictures are required.** The page is sent as a picture, so the model must be able to read pictures (often called vision).
 - **Tools are needed for making.** Making notebooks and templates needs a model that can use tools.
 - **Quick / Balanced / Thorough** only affects Claude.
